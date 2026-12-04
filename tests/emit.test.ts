@@ -23,7 +23,9 @@ import {
   type Change,
   type Edits,
 } from "src/lib/edits";
+import type { ElementContent, RootContent } from "hast";
 import { emit } from "src/lib/emit";
+import { toHast } from "src/lib/hast";
 import { measure } from "src/lib/measure";
 import { repeatedLines } from "src/lib/furniture";
 
@@ -156,6 +158,52 @@ test("a heading keeps a # it ends with, which markdown would close it with", () 
   );
   expect(md.text).toBe("# Pump No. \\#\n");
 });
+
+test("a number opening a paragraph is escaped only where it would open a list, and reads back as printed", () => {
+  const printed = [
+    "2024.",
+    "1000. Gaskets were shipped.",
+    "7) Close the valve.",
+    "1.1 What Is AI? 1",
+    "3.14 is the ratio.",
+    "2.4.1 Agents",
+    "12)x",
+  ];
+  const md = emit(
+    {
+      ...doc,
+      pages: [
+        page(
+          1,
+          printed.map((t, i) => block(`p1b${i}`, t)),
+        ),
+      ],
+    },
+    "doc.assets/",
+  );
+  expect(md.text.split("\n").filter(Boolean)).toEqual([
+    "2024\\.",
+    "1000\\. Gaskets were shipped.",
+    "7\\) Close the valve.",
+    "1.1 What Is AI? 1",
+    "3.14 is the ratio.",
+    "2.4.1 Agents",
+    "12)x",
+  ]);
+  // What the pane parses it to: a paragraph a block, holding what the
+  // page printed, and no list.
+  const tree = toHast(md.text);
+  const shown = tree.children.filter((n) => n.type === "element");
+  expect(shown.map((n) => n.tagName)).toEqual(printed.map(() => "p"));
+  expect(shown.map((n) => textOf(n))).toEqual(printed);
+});
+
+/** The text a hast node holds. */
+function textOf(node: ElementContent | RootContent): string {
+  if (node.type === "text") return node.value;
+  if (node.type === "element") return node.children.map(textOf).join("");
+  return "";
+}
 
 test("a figure's path is a destination markdown reads whole", () => {
   const md = emit(

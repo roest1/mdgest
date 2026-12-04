@@ -162,7 +162,7 @@ export const lists: Case[] = [
   {
     name: "lists-numbered-lookalikes",
     about:
-      "A four-digit number, a decimal and a year open sentences, not items -- and are escaped so the markdown does not make them items either.",
+      "A four-digit number, a decimal and a year open sentences, not items -- and a number's dot is escaped where the markdown would make it an item, and only there.",
     pages: [
       (pen) =>
         pen.lines(
@@ -186,11 +186,11 @@ export const lists: Case[] = [
     markdown: [
       "1000\\. Gaskets were shipped in the spring.",
       "",
-      "3\\.14 is the ratio used for the piping.",
+      "3.14 is the ratio used for the piping.",
       "",
       "2024 was a year of many repairs.",
       "",
-      "1\\.5 hours per pump is typical.",
+      "1.5 hours per pump is typical.",
       "",
     ].join("\n"),
   },
