@@ -11,7 +11,8 @@
  *   image p1-i0.png            a picture
  *   ---                        a page break
  *
- * and a block that links ends ` -> ` and where it points.
+ * and a block that links ends ` -> ` and where it points: a URL, or a page
+ * of the document and the point on it, `?` for a coordinate it leaves out.
  *
  * `markdown`, when given, is the whole emitted file. */
 
@@ -34,7 +35,13 @@ export interface Case {
 
 function brief(block: Block): string {
   const what = kind(block);
-  return block.href ? `${what} -> ${block.href}` : what;
+  if (block.href) return `${what} -> ${block.href}`;
+  if (block.to) {
+    const { page, x, y } = block.to;
+    const at = x === null && y === null ? "" : ` (${x ?? "?"}, ${y ?? "?"})`;
+    return `${what} -> page ${page}${at}`;
+  }
+  return what;
 }
 
 /** The block in brief, its link aside. */

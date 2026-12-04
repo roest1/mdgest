@@ -121,7 +121,7 @@ async function convert(
   const pdf = await task.promise;
   const pages: ReadPage[] = [];
   for (let n = 1; n <= pdf.numPages; n++)
-    pages.push((await readPage(await pdf.getPage(n))).page);
+    pages.push((await readPage(await pdf.getPage(n), pdf)).page);
   // Figures are named as the app names them, under the document's own
   // assets folder; the pictures themselves are not kept.
   const name = stem(file).split("/").at(-1);

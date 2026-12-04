@@ -15,6 +15,7 @@ import {
   type Choice,
   type Furniture,
 } from "./furniture";
+import { anchors, linked } from "./links";
 
 /** A block as it was written: which page, its number on that page (the
  *  note on its box), and the source line it became, 1-based. `from` and
@@ -35,6 +36,9 @@ export interface Placed {
   deleted: boolean;
   /** Hidden or deleted by the document's furniture setting, not by hand. */
   furniture?: Furniture;
+  /** A heading's id, which a link within the document goes to as
+   *  `#anchor`. Given only in a document that has such links. */
+  anchor?: string;
   /** A list item as written: how deep it is nested, which may be less
    *  than its block asks -- an item nests at most one level under the one
    *  before it, and the first of a list not at all -- and that item before
@@ -182,8 +186,9 @@ function linkTarget(url: string): string {
 }
 
 /** A text block's words as markdown: escaped, linked, and emphasized where
- *  the whole block is -- except a heading, whose level is its emphasis. */
-function inline(block: Block): string {
+ *  the whole block is -- except a heading, whose level is its emphasis.
+ *  `goes` is the heading id a link within the document goes to. */
+function inline(block: Block, goes?: string | null): string {
   let text = block.text.trim();
   if (!text) return text;
   text = escapeText(text);
@@ -191,6 +196,7 @@ function inline(block: Block): string {
   // close one, and be dropped.
   if (block.role === "heading") text = text.replace(/(\s)(#+)$/, "$1\\$2");
   if (block.href) text = `[${text}](${linkTarget(block.href)})`;
+  else if (goes) text = `[${text}](#${linkTarget(goes)})`;
   if (block.role === "heading") return text;
   if (block.bold) text = `**${text}**`;
   if (block.italic) text = `*${text}*`;
@@ -215,7 +221,11 @@ function comment(text: string): string {
  *  choice. A page given what it was given the last time it was written
  *  writes what it wrote then. Whatever else a page comes to be written by
  *  -- the joins and cuts `Edits` can hold, once they are written -- goes in
- *  here too, or the page is not written again when it changes. */
+ *  here too, or the page is not written again when it changes.
+ *
+ *  Links within the document are what makes a page's writing depend on
+ *  other pages: the heading a link goes to is anywhere, and its id counts
+ *  the headings of the same words before it. */
 interface Writing {
   assets: string;
   pageNumbers: Choice;
@@ -223,6 +233,11 @@ interface Writing {
   /** Null under settings that act on none of them. */
   numbers: (string | undefined)[] | null;
   lines: (Choice | null)[] | null;
+  /** Each block's heading id, and the heading id each block that links
+   *  within the document goes to -- null for one that goes nowhere. Null
+   *  in a document with no such links. */
+  ids: (string | undefined)[] | null;
+  goes: (string | null | undefined)[] | null;
 }
 
 /** One page as written: its lines, and its blocks placed where it was put
@@ -246,6 +261,7 @@ function sameWriting(a: Writing, b: Writing): boolean {
   if (a.assets !== b.assets || a.pageNumbers !== b.pageNumbers) return false;
   if (!sameList(a.numbers, b.numbers) || !sameList(a.lines, b.lines))
     return false;
+  if (!sameList(a.ids, b.ids) || !sameList(a.goes, b.goes)) return false;
   for (let i = 0; i < a.edits.length; i++)
     if (!sameEdit(a.edits[i], b.edits[i])) return false;
   return true;
@@ -314,7 +330,8 @@ function writePage(page: Page, w: Writing, base: number): Written {
     // A block with no words -- blank text, or a picture that was not
     // kept -- is written nowhere, shown, hidden or deleted alike, and is
     // in neither map.
-    const words = block.kind === "image" ? figure(block) : inline(block);
+    const words =
+      block.kind === "image" ? figure(block) : inline(block, w.goes?.[i]);
     if (!words) return;
     // Page furniture takes the document's setting, unless the block was
     // hidden or deleted by hand -- that decision stands. Looked for only
@@ -428,6 +445,7 @@ function writePage(page: Page, w: Writing, base: number): Written {
     if (block.quote) quoted.add(at - base);
     inQuote = block.quote;
     n += 1;
+    const anchor = w.ids?.[i];
     placed.push({
       id: block.id,
       page: page.n,
@@ -437,6 +455,7 @@ function writePage(page: Page, w: Writing, base: number): Written {
       hidden: false,
       deleted: false,
       ...(item ? { item: { depth: item.depth, after } } : {}),
+      ...(anchor !== undefined ? { anchor } : {}),
     });
   });
 
@@ -495,6 +514,26 @@ export function emit(
     const key = repeated.get(id);
     return key === undefined ? null : (perLine[key] ?? headers);
   };
+  // Where each link within the document goes, and each heading's id: only
+  // in a document with such links, and worked out over all of it, since a
+  // heading's id counts the ones before it. A heading has one where it is
+  // written as a heading -- not hidden, by hand or by a furniture setting
+  // that acts on it, and not deleted.
+  const links = linked(analysis);
+  const found = links
+    ? anchors(links, (raw) => {
+        const edit = edits?.blocks[raw.id];
+        if (!edit && raw.role !== "heading") return null;
+        const block = shape(raw, edit);
+        if (block.role !== "heading" || block.hidden || block.deleted)
+          return null;
+        if (numbered.has(raw.id)) return null;
+        const line = lineChoice(raw.id);
+        if (line !== null && line !== "keep") return null;
+        const text = block.text.trim();
+        return text || null;
+      })
+    : null;
 
   const lines: SourceLine[] = [];
   const blocks: Record<string, Placed> = {};
@@ -527,6 +566,8 @@ export function emit(
         ? page.blocks.map((b) => numbered.get(b.id))
         : null,
       lines: repeated.size ? page.blocks.map((b) => lineChoice(b.id)) : null,
+      ids: found ? page.blocks.map((b) => found.ids.get(b.id)) : null,
+      goes: found ? page.blocks.map((b) => found.goes.get(b.id)) : null,
     };
     const at = lines.length;
     let was = written.get(page);

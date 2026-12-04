@@ -36,7 +36,7 @@ async function read(bytes: Uint8Array<ArrayBuffer>) {
   try {
     const pages: ReadPage[] = [];
     for (let n = 1; n <= pdf.numPages; n++)
-      pages.push((await readPage(await pdf.getPage(n))).page);
+      pages.push((await readPage(await pdf.getPage(n), pdf)).page);
     return structure(pages);
   } finally {
     await task.destroy();

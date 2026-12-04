@@ -1068,6 +1068,63 @@ test("scrolling either pane takes the other to the same place", async () => {
   await expect.poll(() => md.scrollTop, settle).toBeCloseTo(room(md), 0);
 }, 30_000);
 
+test("a link within the document goes to its heading in the markdown, and the pages follow", async () => {
+  // A contents page, then forty sections: the one linked to is far past
+  // what the pane draws first.
+  const count = 40;
+  await workspace(
+    new File(
+      [
+        await buildPdf([
+          (pen) => {
+            pen.text(X, TOP, "Section 30");
+            pen.goto(X - 2, TOP - 10, 420, 14, {
+              page: 31,
+              left: X,
+              top: TOP - 20,
+            });
+          },
+          ...Array.from({ length: count }, (_, i) => i + 1).map(
+            (n) => (pen: Pen) => {
+              pen.text(X, TOP, `Section ${n}`, { size: 16, face: "bold" });
+              pen.lines(X, TOP + PARAGRAPH, prose(24, n), {
+                leading: PARAGRAPH,
+              });
+            },
+          ),
+        ]),
+      ],
+      "a.pdf",
+    ),
+  );
+  mount("/edit/a");
+  const link = page.getByRole("link", { name: "Section 30" });
+  await expect.element(link, { timeout: 30_000 }).toBeVisible();
+  await pagesDrawn();
+  // Within this document: no browser tab of its own.
+  await expect.element(link).toHaveAttribute("href", "#section-30");
+  await expect.element(link).not.toHaveAttribute("target");
+  await link.click();
+  const heading = page.getByRole("heading", {
+    name: "Section 30",
+    exact: true,
+  });
+  await expect.element(heading, settle).toBeInViewport();
+  // Near the top of the pane, where the jump put it.
+  const md = markdownScroller();
+  await expect
+    .poll(
+      () =>
+        heading.element().getBoundingClientRect().top -
+        md.getBoundingClientRect().top,
+      settle,
+    )
+    .toBeLessThan(60);
+  // The address the editor is at did not change, and the pages followed.
+  expect(router!.state.location.hash).toBe("");
+  await onPage(31);
+}, 90_000);
+
 test("a long document's markdown is there at once, and the rest drawn in while the panes keep in step", async () => {
   // Sixty pages are more than the pane draws in one go, so it draws the
   // first and waits the rest -- each a placeholder named by its page.

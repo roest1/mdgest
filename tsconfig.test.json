@@ -7,6 +7,7 @@
   "include": [
     "tests",
     "bench/speed/*.test.ts",
+    "bench/links/*.test.ts",
     "bench/speed/preview.ts",
     "bench/accuracy/convert.run.ts",
     "bench/accuracy/job.ts"

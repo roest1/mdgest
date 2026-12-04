@@ -22,7 +22,7 @@ async function read(bytes: Uint8Array<ArrayBuffer>) {
     const pages: ReadPage[] = [];
     const layers: string[] = [];
     for (let n = 1; n <= pdf.numPages; n++) {
-      const { page, text } = await readPage(await pdf.getPage(n));
+      const { page, text } = await readPage(await pdf.getPage(n), pdf);
       pages.push(page);
       layers.push(text);
     }

@@ -38,6 +38,7 @@ bun run dev # http://127.0.0.1:2048, or set WEB_PORT
 | `bun run bench:accuracy <name>` | scores mdgest on a public benchmark, see [bench/accuracy/README.md](bench/accuracy/README.md)                                  |     |
 | `bun run bench:report <name>`   | draws the pages whose tests failed in the last run, see [bench/accuracy/README.md](bench/accuracy/README.md#the-review-report) |     |
 | `bun run bench:speed`           | times an edit on a long book, see [bench/speed/README.md](bench/speed/README.md)                                               |     |
+| `bun run bench:links`           | checks where links within a document land, see [bench/links/README.md](bench/links/README.md)                                  |     |
 
 CI ([.github/workflows/ci.yml](.github/workflows/ci.yml)) runs the ✓ rows in
 that order, after `bun install --frozen-lockfile`, on every push to `main` and

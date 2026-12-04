@@ -16,6 +16,7 @@ import {
   LIST_ROLES,
   overlapX,
   overlapY,
+  samePlace,
   union,
   type Analysis,
   type Block,
@@ -568,6 +569,8 @@ export function structure(pages: ReadPage[]): Analysis {
       if (lines[0].href && lines.every((l) => l.href === lines[0].href)) {
         block.href = lines[0].href;
       }
+      const to = lines[0].to;
+      if (to && lines.every((l) => l.to && samePlace(l.to, to))) block.to = to;
       if (!role && lines.every((l) => isHeading(l, body, boldMatters))) {
         block.role = "heading";
         const key = Math.round(first.size * 10) / 10;

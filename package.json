@@ -18,6 +18,7 @@
     "bench:accuracy": "bun bench/accuracy/run.ts",
     "bench:report": "bun bench/accuracy/report.ts",
     "bench:speed": "vitest run --config bench/speed/vitest.config.ts",
+    "bench:links": "vitest run --config bench/links/vitest.config.ts",
     "fixtures": "bun tests/fixtures/write.ts"
   },
   "dependencies": {
@@ -46,6 +47,7 @@
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.1.2",
     "@vitest/browser-playwright": "5.0.5",
+    "github-slugger": "2.0.0",
     "oxlint": "^1.88.0",
     "pdf-lib": "1.17.1",
     "playwright": "1.63.0",

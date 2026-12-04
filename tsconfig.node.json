@@ -29,6 +29,7 @@
   "exclude": [
     "bench/accuracy/convert.run.ts",
     "bench/speed/*.test.ts",
-    "bench/speed/preview.ts"
+    "bench/speed/preview.ts",
+    "bench/links/*.test.ts"
   ]
 }

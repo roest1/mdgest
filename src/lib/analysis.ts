@@ -98,9 +98,25 @@ export interface Line {
   italic: boolean;
   /** The PDF's own name for the font, subset prefix removed: `Helvetica-Bold`. */
   font: string;
-  /** Where a link annotation covering this line points. External links
-   *  only: a destination within the document has no markdown to be. */
+  /** Where a link annotation covering this line points, when it points
+   *  out of the document. */
   href?: string;
+  /** Where it goes, when it goes somewhere in the document. */
+  to?: Destination;
+}
+
+/** A place in the document a link goes to: its page, and where on it, in
+ *  that page's frame like every box here. Either coordinate is null where
+ *  the link does not say -- one that shows a whole page says neither. */
+export interface Destination {
+  page: number;
+  x: number | null;
+  y: number | null;
+}
+
+/** Whether two destinations are the same place. */
+export function samePlace(a: Destination, b: Destination): boolean {
+  return a.page === b.page && a.x === b.x && a.y === b.y;
 }
 
 /** One image drawn on a page, with the bounds it was drawn to. Only images
@@ -164,6 +180,10 @@ export interface Block {
   /** Where the block links, when every line of it carries one link. The
    *  markdown writes the block as `[text](href)`. */
   href?: string;
+  /** Where in the document the block links, when every line of it goes to
+   *  one place. The markdown links it to the heading that place is under
+   *  (`links.ts`). */
+  to?: Destination;
   /** A piece of a block a person divided (`divide.ts`): the block it was
    *  cut from, and which of that block's words it holds, `from` up to but
    *  not including `to`. Never in an analysis.json -- pieces are made from
