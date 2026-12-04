@@ -7,7 +7,10 @@
  * file. */
 
 import {
+  PDFArray,
   PDFDocument,
+  PDFName,
+  PDFNull,
   PDFString,
   StandardFontEmbedder,
   StandardFonts,
@@ -60,6 +63,14 @@ type Op =
       px: [number, number];
     }
   | { kind: "link"; x: number; y: number; w: number; h: number; url: string }
+  | {
+      kind: "goto";
+      x: number;
+      y: number;
+      w: number;
+      h: number;
+      to: Place;
+    }
   | { kind: "undecodable"; x: number; y: number; w: number; h: number }
   | {
       kind: "inline";
@@ -181,6 +192,24 @@ export class Pen {
   link(x: number, y: number, w: number, h: number, url: string): void {
     this.ops.push({ kind: "link", x, y, w, h, url });
   }
+
+  /** A link annotation over the box at (`x`, `y`), top-left, to a place in
+   *  the document. */
+  goto(x: number, y: number, w: number, h: number, to: Place): void {
+    this.ops.push({ kind: "goto", x, y, w, h, to });
+  }
+}
+
+/** A place in the document a link goes to: page `page`, 1-based, at
+ *  (`left`, `top`) in the analysis frame -- either left out where the link
+ *  does not say -- as an `XYZ` destination, or `Fit` with neither. Given a
+ *  `name`, the link names it and the document's table of names says where
+ *  it is, as LaTeX writes its links; else the link holds the place. */
+export interface Place {
+  page: number;
+  left?: number;
+  top?: number;
+  name?: string;
 }
 
 export type Draw = (pen: Pen) => void;
@@ -216,10 +245,26 @@ export async function buildPdf(
 ): Promise<Uint8Array<ArrayBuffer>> {
   const doc = await PDFDocument.create({ updateMetadata: false });
   const faces = await fonts(doc);
-  for (const draw of pages) {
+  // Every page made before any is drawn on: a link can go to a page after
+  // its own.
+  const made = pages.map(() => doc.addPage([PAGE_W, PAGE_H]));
+  const names = new Map<string, PDFArray>();
+  const destination = (to: Place) => {
+    const at = made[to.page - 1].ref;
+    if (to.left === undefined && to.top === undefined)
+      return doc.context.obj([at, PDFName.of("Fit")]);
+    return doc.context.obj([
+      at,
+      PDFName.of("XYZ"),
+      to.left ?? PDFNull,
+      to.top === undefined ? PDFNull : PAGE_H - to.top,
+      PDFNull,
+    ]);
+  };
+  for (const [n, draw] of pages.entries()) {
     const pen = new Pen();
     draw(pen);
-    const page = doc.addPage([PAGE_W, PAGE_H]);
+    const page = made[n];
     let end = 0;
     let inline = "";
     for (const op of pen.ops) {
@@ -252,6 +297,19 @@ export async function buildPdf(
         );
         const name = page.node.newXObject("Im", image).toString();
         inline += `q ${op.w} 0 0 ${op.h} ${op.x} ${PAGE_H - op.y - op.h} cm ${name} Do Q\n`;
+      } else if (op.kind === "goto") {
+        const { to } = op;
+        if (to.name) names.set(to.name, destination(to));
+        const annot = doc.context.register(
+          doc.context.obj({
+            Type: "Annot",
+            Subtype: "Link",
+            Rect: [op.x, PAGE_H - op.y - op.h, op.x + op.w, PAGE_H - op.y],
+            Border: [0, 0, 0],
+            Dest: to.name ? PDFString.of(to.name) : destination(to),
+          }),
+        );
+        page.node.addAnnot(annot);
       } else {
         const annot = doc.context.register(
           doc.context.obj({
@@ -269,6 +327,18 @@ export async function buildPdf(
       page.node.addContentStream(
         doc.context.register(doc.context.stream(inline)),
       );
+  }
+  if (names.size) {
+    // The names in a name tree are sorted, and pdf.js looks them up so.
+    const sorted = [...names].sort(([a], [b]) => (a < b ? -1 : 1));
+    doc.catalog.set(
+      PDFName.of("Names"),
+      doc.context.obj({
+        Dests: doc.context.obj({
+          Names: sorted.flatMap(([name, dest]) => [PDFString.of(name), dest]),
+        }),
+      }),
+    );
   }
   const bytes = await doc.save();
   return new Uint8Array(bytes);

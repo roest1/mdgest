@@ -14,6 +14,7 @@ import {
   ImageKind,
   OPS,
   Util,
+  type PDFDocumentProxy,
   type PDFPageProxy,
 } from "pdfjs-dist";
 import {
@@ -21,9 +22,11 @@ import {
   overlapY,
   union,
   type Box,
+  type Destination,
   type Line,
   type Picture,
 } from "./analysis";
+import { resolve } from "./pdf";
 import type { Figure } from "./protocol";
 import { BULLET_ONLY, MARKER_ONLY, type ReadPage } from "./structure";
 import { figureName } from "./workspace";
@@ -960,39 +963,96 @@ function readLines(runs: Run[]): Line[] {
 // ---- links ----------------------------------------------------------------------
 
 /** The slice of a link annotation this reads. `url` is pdf.js's resolved
- *  external target; a link within the document has none. */
+ *  external target; a link within the document has a `dest` instead: a
+ *  name the document's table of them looks up, or the place itself. */
 interface LinkAnnotation {
   subtype?: string;
   url?: string;
+  dest?: string | unknown[] | null;
   rect?: number[];
 }
+
+/** Where a link goes: out of the document, or to a place in it. */
+type LinkTarget = { url: string } | { to: Destination };
 
 /** This much of a line's area under a link's box makes it that link's text.
  *  Half, because a link rectangle is drawn around the words and a line's
  *  ink box reaches past them -- a descender, a wider last run. */
 const LINK_COVER = 0.5;
 
-/** The page's external links: each box in the page frame, with its URL. */
+/** Each document's destinations as they are looked up, by the name or the
+ *  place a link gives: a book's contents send dozens of links to one page,
+ *  and each look-up is a trip to pdf.js's worker. */
+const destinations = new WeakMap<
+  PDFDocumentProxy,
+  Map<string, Promise<Destination | null>>
+>();
+
+/** Where in the document `dest` is, in the frame of the page it is on, or
+ *  null where the document has no such place -- a name missing from its
+ *  table, which a PDF put together from others can lose. A link's or an
+ *  outline entry's: `bench/links` reads the outline's with it. */
+export function destinationOf(
+  doc: PDFDocumentProxy,
+  dest: string | unknown[],
+): Promise<Destination | null> {
+  let known = destinations.get(doc);
+  if (!known) destinations.set(doc, (known = new Map()));
+  const key = typeof dest === "string" ? `#${dest}` : JSON.stringify(dest);
+  let found = known.get(key);
+  if (!found) {
+    found = (async () => {
+      const target = await resolve(doc, dest).catch(() => null);
+      if (!target) return null;
+      const viewport = (await doc.getPage(target.page)).getViewport({
+        scale: 1,
+      });
+      // A coordinate the link leaves out stays out: on a page turned a
+      // quarter, the PDF's left edge is the page's top as shown.
+      const sideways = viewport.rotation % 180 !== 0;
+      const [vx, vy] = viewport.convertToViewportPoint(
+        target.left ?? 0,
+        target.top ?? 0,
+      ) as [number, number];
+      const across = sideways ? target.top : target.left;
+      const down = sideways ? target.left : target.top;
+      return {
+        page: target.page,
+        x: across === null ? null : Math.round(vx * 100) / 100,
+        y: down === null ? null : Math.round(vy * 100) / 100,
+      };
+    })();
+    known.set(key, found);
+  }
+  return found;
+}
+
+/** The page's links: each box in the page frame, with where it goes. A
+ *  link within the document is read only given the document, whose table
+ *  of destinations it may name. */
 async function readLinks(
   page: PDFPageProxy,
-): Promise<{ box: Box; url: string }[]> {
+  doc?: PDFDocumentProxy,
+): Promise<{ box: Box; target: LinkTarget }[]> {
   const viewport = page.getViewport({ scale: 1 });
   const annotations = (await page.getAnnotations()) as LinkAnnotation[];
-  const out: { box: Box; url: string }[] = [];
+  const out: { box: Box; target: LinkTarget }[] = [];
   for (const a of annotations) {
-    if (
-      a.subtype !== "Link" ||
-      typeof a.url !== "string" ||
-      a.rect?.length !== 4
-    )
-      continue;
+    if (a.subtype !== "Link" || a.rect?.length !== 4) continue;
+    let target: LinkTarget;
+    if (typeof a.url === "string") target = { url: a.url };
+    else if (doc && a.dest) {
+      const to = await destinationOf(doc, a.dest);
+      if (!to) continue;
+      target = { to };
+    } else continue;
     const [x1, y1, x2, y2] = a.rect;
     out.push({
       box: around([
         viewport.convertToViewportPoint(x1, y1) as [number, number],
         viewport.convertToViewportPoint(x2, y2) as [number, number],
       ]),
-      url: a.url,
+      target,
     });
   }
   return out;
@@ -1003,17 +1063,21 @@ async function readLinks(
  *  not split. Each overlap is clamped at zero before they are multiplied:
  *  two boxes apart on both axes have two negative overlaps, whose product
  *  would pass for an area. */
-function markLinks(lines: Line[], links: { box: Box; url: string }[]): void {
+function markLinks(
+  lines: Line[],
+  links: { box: Box; target: LinkTarget }[],
+): void {
   if (links.length === 0) return;
   for (const line of lines) {
     const area = line.box.w * line.box.h;
     if (area <= 0) continue;
-    for (const { box, url } of links) {
+    for (const { box, target } of links) {
       const shared =
         Math.max(0, overlapX(box, line.box)) *
         Math.max(0, overlapY(box, line.box));
       if (shared >= LINK_COVER * area) {
-        line.href = url;
+        if ("url" in target) line.href = target.url;
+        else line.to = target.to;
         break;
       }
     }
@@ -1023,15 +1087,20 @@ function markLinks(lines: Line[], links: { box: Box; url: string }[]): void {
 // ---- a page ---------------------------------------------------------------------
 
 /** Everything on `page`. The pictures first: reading the operator list is
- *  what loads the page's fonts, which the text's styles are read from. */
-export async function readPage(page: PDFPageProxy): Promise<Read> {
+ *  what loads the page's fonts, which the text's styles are read from.
+ *  Given `doc`, the document the page is of, its links within the document
+ *  are read as well. */
+export async function readPage(
+  page: PDFPageProxy,
+  doc?: PDFDocumentProxy,
+): Promise<Read> {
   const { width, height } = page.getViewport({ scale: 1 });
   const { pictures, figures } = await readPictures(page);
   const runs = await readRuns(page);
   // Taken before the runs are grouped, whatever the grouping does to them.
   const text = runs.map((run) => run.text).join(" ");
   const lines = readLines(runs);
-  markLinks(lines, await readLinks(page));
+  markLinks(lines, await readLinks(page, doc));
   // The decoded images are the bulk of what pdf.js holds per page, and a
   // page being drawn keeps its own; this only frees what nothing is using.
   page.cleanup();

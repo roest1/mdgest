@@ -325,7 +325,7 @@ export function PdfPane({ docId }: { docId: string }) {
   // Asked to read the document again, it reads these pages again.
   const rereads = useEditor((s) => s.rereads[docId] ?? 0);
   useEffect(() => {
-    if (loaded) ensureRead(docId, loaded.pages);
+    if (loaded) ensureRead(docId, loaded.pages, loaded.doc);
   }, [docId, loaded, rereads]);
   // A document that does not open is not read either, and the markdown
   // pane says so rather than waiting on a reading that never starts.

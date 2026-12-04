@@ -150,13 +150,45 @@ function figureFor(docId: string, sizes: FigureSizes): Components["img"] {
 }
 
 /** A link the markdown carries -- a PDF's link annotation, written out by
- *  `emit.ts` -- opened in a tab of its own. In this one it would replace
- *  the editor, and with it every open document. */
+ *  `emit.ts` -- opened in a browser tab of its own. In this one it would
+ *  replace the editor, and with it every open document. A link within the
+ *  document, `#heading`, goes to its heading in this pane instead
+ *  (`MarkdownPane`'s click). */
 function Anchor({
   node: _node,
   ...props
 }: React.AnchorHTMLAttributes<HTMLAnchorElement> & ExtraProps) {
+  if (props.href?.startsWith("#")) return <a {...props} />;
   return <a {...props} target="_blank" rel="noopener noreferrer" />;
+}
+
+/** How far below the pane's top a heading gone to by a link is put, in px:
+ *  off the edge, the way a page's own anchor would sit under a margin. */
+const ARRIVAL = 16;
+
+/** Scroll `scroller` to where `top()` says the block is, and keep it there
+ *  while the pages around it are drawn and settle -- a page not drawn yet
+ *  is placed where it is estimated to be -- for at most `frames` frames,
+ *  or until the block is drawn and where it should be. */
+function arriveAt(
+  scroller: HTMLElement,
+  id: string,
+  top: () => number | undefined,
+  frames = 30,
+): void {
+  let left = frames;
+  const step = () => {
+    const at = top();
+    if (at === undefined) return;
+    const want = Math.max(0, at - ARRIVAL);
+    const drawn = scroller.querySelector(
+      `[data-piece] [data-block="${CSS.escape(id)}"]`,
+    );
+    if (Math.abs(scroller.scrollTop - want) > 1) scroller.scrollTop = want;
+    else if (drawn) return;
+    if (--left > 0) requestAnimationFrame(step);
+  };
+  step();
 }
 
 /** The elements a block can be written as. */
@@ -702,6 +734,14 @@ function useScrollSync(
   // Heard from before the first page is drawn, since the browser says a
   // page is skipped once, as it starts skipping it.
   const skipped = useRef(new WeakSet<Element>());
+  // Where each block starts, as the sync measures it: what a link within
+  // the document goes to its heading by.
+  const tops = () => {
+    const el = scroller.current;
+    return el
+      ? markdownTops(el, byPage.current, skipped.current)
+      : new Map<string, number>();
+  };
   useLayoutEffect(() => {
     const el = scroller.current;
     if (!el) return;
@@ -724,6 +764,7 @@ function useScrollSync(
       detach();
     };
   }, [docId, ready, view, scroller]);
+  return tops;
 }
 
 export function MarkdownPane({ docId }: { docId: string }) {
@@ -733,17 +774,28 @@ export function MarkdownPane({ docId }: { docId: string }) {
   const scroller = useRef<HTMLDivElement>(null);
   const markdown = reading?.status === "ready" ? reading.markdown : null;
   const list = useMemo(() => markdown && pieces(markdown), [markdown]);
-  useScrollSync(docId, list, view, scroller);
+  const tops = useScrollSync(docId, list, view, scroller);
   const blocks = markdown?.blocks ?? NO_PLACED;
   const selected = useSelected(docId, blocks);
 
   /** A click on what a block wrote picks it, through the keys held, as a
    *  click on its box does; a click off every block lets the selection go.
-   *  Not a click on a link, which goes where it points, nor one ending a
-   *  drag over the words, which selected them to copy. */
+   *  Not a click on a link, which goes where it points -- one within the
+   *  document to its heading here, and the page beside follows -- nor one
+   *  ending a drag over the words, which selected them to copy. */
   const onClick = (e: React.MouseEvent) => {
     const target = e.target as Element;
-    if (target.closest("a")) return;
+    const link = target.closest("a");
+    if (link) {
+      const href = link.getAttribute("href") ?? "";
+      if (!href.startsWith("#")) return;
+      e.preventDefault();
+      const anchor = decodeURIComponent(href.slice(1));
+      const heading = Object.values(blocks).find((p) => p.anchor === anchor);
+      if (heading && scroller.current)
+        arriveAt(scroller.current, heading.id, () => tops().get(heading.id));
+      return;
+    }
     const el = target.closest<HTMLElement>("[data-block]");
     if (!el) {
       if (offBlocks(e)) useEditor.getState().deselect();

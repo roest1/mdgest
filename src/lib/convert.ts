@@ -18,7 +18,7 @@ import { saved } from "./editing";
 import { blankEdits, isBlank, type Edits } from "./edits";
 import { emit, type Markdown } from "./emit";
 import { engine } from "./engine";
-import type { PDFPageProxy } from "./pdf";
+import type { PDFDocumentProxy, PDFPageProxy } from "./pdf";
 import type { Figure } from "./protocol";
 import { readPage } from "./read";
 import { structure, type ReadPage } from "./structure";
@@ -67,20 +67,26 @@ function canceled(): Error {
  *  there is none. `onPage` hears each page as it is read -- never, when the
  *  analysis was stored. An ask while a reading is under way joins it, and
  *  hears its pages too, whichever pages it was asked with: the reading's
- *  own are kept open until it has read them. */
+ *  own are kept open until it has read them. Given `doc`, the document the
+ *  pages are of, their links within it are read too. */
 export function convert(
   docId: string,
   pages: PDFPageProxy[],
   onPage?: Hear,
+  doc?: PDFDocumentProxy,
 ): Promise<Converted> {
-  const now = reading(docId, pages);
+  const now = reading(docId, pages, doc);
   if (onPage) now.hear.add(onPage);
   return now.job;
 }
 
 /** The reading of `docId` under way, started on `pages` when none is, or
  *  the one going has been given up. */
-function reading(docId: string, pages: PDFPageProxy[]): Running {
+function reading(
+  docId: string,
+  pages: PDFPageProxy[],
+  doc?: PDFDocumentProxy,
+): Running {
   let now = running.get(docId);
   if (!now || now.canceled) {
     const hear = new Set<Hear>();
@@ -88,9 +94,17 @@ function reading(docId: string, pages: PDFPageProxy[]): Running {
     const offPages = new Promise<void>((r) => (off = r));
     const mine = { hear, canceled: false, offPages } as Running;
     const fresh = again.delete(docId);
-    mine.job = run(docId, pages, mine, off, fresh, (page, of) => {
-      for (const h of hear) h(page, of);
-    });
+    mine.job = run(
+      docId,
+      pages,
+      mine,
+      off,
+      fresh,
+      (page, of) => {
+        for (const h of hear) h(page, of);
+      },
+      doc,
+    );
     void mine.job.then(noop, noop).then(() => {
       off(); // Over without reading them all: given up, failed, or cached.
       if (running.get(docId) === mine) running.delete(docId);
@@ -130,6 +144,7 @@ async function run(
   offPages: () => void,
   fresh: boolean,
   onPage?: (page: number, pages: number) => void,
+  doc?: PDFDocumentProxy,
 ): Promise<Converted> {
   // The edits with the analysis: an `edits.json` that does not read fails
   // the reading with what is wrong with it, rather than opening as none and
@@ -154,7 +169,7 @@ async function run(
     const read: ReadPage[] = [];
     const figures: Figure[] = [];
     for (const [i, page] of pages.entries()) {
-      const result = await readPage(page);
+      const result = await readPage(page, doc);
       if (job.canceled) throw canceled();
       read.push(result.page);
       figures.push(...result.figures);
@@ -189,12 +204,16 @@ async function run(
  *  reading only until `forgetReading` gives it up: whatever a given-up
  *  reading ends with is its own, not the store's -- the document may be
  *  open again by then, on a reading of its own. */
-export function ensureRead(docId: string, pages: PDFPageProxy[]): void {
+export function ensureRead(
+  docId: string,
+  pages: PDFPageProxy[],
+  doc?: PDFDocumentProxy,
+): void {
   const state = useEditor.getState;
   const now = running.get(docId);
   const ready = state().readings[docId]?.status === "ready";
   if ((ready && !again.has(docId)) || (now && !now.canceled)) return;
-  const mine = reading(docId, pages);
+  const mine = reading(docId, pages, doc);
   const publish = (reading: Reading) => {
     if (!mine.canceled) state().setReading(docId, reading);
   };
