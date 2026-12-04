@@ -132,6 +132,60 @@ test("a glyph named only by a control character is written as U+FFFD, in place",
   ]);
 });
 
+test("a face that sets only private-use glyphs on a page is an icon font, and is left out; mathematics and symbols are not", async () => {
+  const faces: Record<string, string> = {
+    g_d0_f1: "ABCDEF+PalatinoETW02-Roman",
+    g_d0_f2: "hssCustom",
+    g_d0_f3: "CMEX10",
+    g_d0_f4: "Symbol",
+    g_d0_f5: "Custom",
+    // One font carried twice, the second copy setting only its private-use
+    // figures: the font sets words, so it is no icon font.
+    g_d0_f6: "MyriadPro-BoldSemiCn",
+    g_d0_f7: "MyriadPro-BoldSemiCn",
+  };
+  const run = (str: string, x: number, y: number, fontName: string) => ({
+    str,
+    transform: [12, 0, 0, 12, x, y],
+    width: 12 * [...str].length * 0.5,
+    height: 12,
+    fontName,
+    dir: "ltr",
+    hasEOL: false,
+  });
+  const style = { ascent: 0.9, descent: -0.2, vertical: false };
+  const { page } = await readPage(
+    standIn({
+      commonObjs: {
+        has: (id: string) => id in faces,
+        get: (id: string) => ({ name: faces[id] }),
+      },
+      getTextContent: async () => ({
+        items: [
+          // A contents line with the link arrow a web reader prints after
+          // it, and a line with only the arrow.
+          run("1.1 What Is AI? 1", 72, 700, "g_d0_f1"),
+          run("", 180, 700, "g_d0_f2"),
+          run("", 72, 650, "g_d0_f2"),
+          // A bracket piece from a math extension face, alone in it.
+          run("", 72, 600, "g_d0_f3"),
+          // Word's Symbol face: its alpha is private-use.
+          run("", 72, 550, "g_d0_f4"),
+          // A face that sets a letter as well is not an icon font.
+          run(" x", 72, 500, "g_d0_f5"),
+        ],
+        styles: Object.fromEntries(Object.keys(faces).map((f) => [f, style])),
+      }),
+    }),
+  );
+  expect(page.lines.map((line) => line.text)).toEqual([
+    "1.1 What Is AI? 1",
+    "",
+    "",
+    " x",
+  ]);
+});
+
 /** The RGB of the pixel at (`x`, `y`) in a PNG. */
 async function pixel(png: ArrayBuffer, x: number, y: number) {
   const bitmap = await createImageBitmap(new Blob([png]));

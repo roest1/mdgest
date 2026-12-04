@@ -527,6 +527,47 @@ const PICTURE_FACE = /wingding|webding/i;
  *  Symbol's other private-use glyphs are mathematics, and stay as they are. */
 const SYMBOL_BULLET = "\uf0b7";
 
+/** Faces of mathematics: the pieces of a tall bracket or radical are in
+ *  the private-use area in many of them (Computer Modern's and Euler's
+ *  extension faces, MathJax's size faces, STIX's, Word's MT Extra), and a
+ *  page of display math can set nothing else in one. Each such glyph is
+ *  ink a reader of the markdown should know was there. */
+const MATH_FACE = /math|^(cm|eu|ms[ab]m|stix|mt ?extra)/i;
+
+/** A character whose meaning only its font knows. */
+const PRIVATE_USE = /\p{Co}/u;
+
+/** The faces on a page that set icons: every character they set there is
+ *  private-use, and they are not the faces of symbols or mathematics, whose
+ *  private-use glyphs are what was printed. A web page printed to PDF sets
+ *  its icon font's this way -- the arrow after a link, an envelope before
+ *  an address -- and pdf.js hands each over as a code that means nothing
+ *  outside the font: a blank in the markdown, or a box.
+ *
+ *  Told by the font's name, and by pdf.js's own name for it only where it
+ *  has none: a PDF can carry one font as several, and the one a book sets
+ *  its old-style figures in is all private-use where the one it sets the
+ *  words in is not. Returns pdf.js's names for the icon faces. */
+function iconFaces(
+  items: { str: string; face: string; font: string }[],
+): Set<string> {
+  const seen = new Map<string, boolean>();
+  for (const { str, font, face } of items) {
+    const key = font || face;
+    if (SYMBOLIC.test(font) || MATH_FACE.test(font)) {
+      seen.set(key, false);
+      continue;
+    }
+    for (const ch of str) {
+      if (/\s/.test(ch)) continue;
+      seen.set(key, (seen.get(key) ?? true) && PRIVATE_USE.test(ch));
+    }
+  }
+  return new Set(
+    items.flatMap(({ font, face }) => (seen.get(font || face) ? [face] : [])),
+  );
+}
+
 /** The control characters: what pdf.js hands over for a glyph whose font
  *  does not say which character it is -- the glyph's code in the font,
  *  which for a mathematical or symbol face is often under 32. Nobody
@@ -637,9 +678,26 @@ async function readRuns(page: PDFPageProxy): Promise<Run[]> {
     return style;
   };
 
+  const icons = iconFaces(
+    content.items.flatMap((item) =>
+      "str" in item
+        ? [
+            {
+              str: item.str,
+              face: item.fontName,
+              font: styleOf(item.fontName).font,
+            },
+          ]
+        : [],
+    ),
+  );
+
   const runs: Run[] = [];
   for (const item of content.items) {
     if (!("str" in item) || !("transform" in item)) continue;
+    // An icon is not text: left in, it is a blank between a link's words
+    // and its closing bracket.
+    if (icons.has(item.fontName)) continue;
     const raw = item.str.replace(/\s+/g, " ");
     if (!raw.trim()) continue;
     const [a, b, c, d, e, f] = item.transform as Matrix;

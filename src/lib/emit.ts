@@ -162,12 +162,16 @@ class Counters {
  *  the page printed is what the pane should show, so a paragraph of `---`
  *  or `2024.` stays those characters rather than becoming a rule or a
  *  list. Inline punctuation is escaped everywhere; `#`, `>`, `-`, `+` and
- *  a number's dot only where they open the line and would open a block. */
+ *  a number's dot only where they open the line and would open a block.
+ *
+ *  A number opens a list only with a space after its `.` or `)`, or
+ *  nothing: `2024.` and `1. Pumps` do, `1.1 What` and `3.14` do not, and
+ *  a section number is left as printed. */
 function escapeText(text: string): string {
   return text
     .replace(/[\\`*_[\]<&~]/g, "\\$&")
     .replace(/^([#>+-])/, "\\$1")
-    .replace(/^(\d{1,9})([.)])/, "$1\\$2");
+    .replace(/^(\d{1,9})([.)])(?=[ \t]|$)/, "$1\\$2");
 }
 
 /** A URL as a markdown destination: the characters that would end or
