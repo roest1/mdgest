@@ -192,10 +192,43 @@ function stretch(edges: number[], v: number): number {
   return -1;
 }
 
+/** `run` as the pieces of it in each column, where a line drawn at one of
+ *  `edges` goes through it: pdf.js reads the words of neighboring cells as
+ *  one run where they are set close. It is cut between words, each taken to
+ *  be as wide as its share of the characters. */
+function pieces<R extends Inked>(run: R, edges: number[], lines: Rule[]): R[] {
+  const { x, y, w, h } = run.box;
+  const through = edges.filter(
+    (e) =>
+      e > x + 2 && e < x + w - 2 && covered(lines, e, y, y + h) >= BORDERED,
+  );
+  const words = run.text.split(" ");
+  if (!through.length || words.length < 2) return [run];
+  const unit = w / Math.max(run.text.length, 1);
+  const out: { words: string[]; from: number; to: number; col: number }[] = [];
+  let at = x;
+  for (const word of words) {
+    const end = at + word.length * unit;
+    const col = through.filter((e) => e < (at + end) / 2).length;
+    const open = out[out.length - 1];
+    if (open?.col === col) {
+      open.words.push(word);
+      open.to = end;
+    } else out.push({ words: [word], from: at, to: end, col });
+    at = end + unit;
+  }
+  return out.map((piece) => ({
+    ...run,
+    text: piece.words.join(" "),
+    box: { x: piece.from, y, w: piece.to - piece.from, h },
+  }));
+}
+
 function grid<R extends Inked>(
   web: Rules,
   runs: R[],
   lay: Lay<R>,
+  cutFrom: Map<R, R>,
 ): Found<R> | null {
   const xs = positions(web.down.map((v) => v.at));
   const ys = positions(web.across.map((h) => h.at));
@@ -232,6 +265,12 @@ function grid<R extends Inked>(
   const box = { x: xs[0], y: ys[0], w: xs[cols] - xs[0], h: ys[rows] - ys[0] };
   const held = new Map<number, R[]>();
   let count = 0;
+  runs = runs.flatMap((run) => {
+    if (bottom(run.box) < ys[0] || run.box.y > ys[rows]) return [run];
+    const cut = pieces(run, xs, web.down);
+    if (cut.length > 1) for (const piece of cut) cutFrom.set(piece, run);
+    return cut;
+  });
   for (const run of runs) {
     const c = stretch(xs, midX(run.box));
     const r = stretch(ys, midY(run.box));
@@ -244,7 +283,20 @@ function grid<R extends Inked>(
   }
   const all = new Set<number>();
   for (let i = 0; i < rows * cols; i++) all.add(cells.of(i));
-  if (count < 4 || held.size < 3 || held.size < FILLED * all.size) return null;
+  const headed =
+    cols > 2 &&
+    rows > 2 &&
+    Array.from({ length: cols }, (_, c) => held.has(cells.of(at(0, c)))).every(
+      Boolean,
+    ) &&
+    new Set(Array.from({ length: cols }, (_, c) => cells.of(at(0, c)))).size >
+      2;
+  if (
+    count < 4 ||
+    held.size < 3 ||
+    held.size < (headed ? FILLED / 2 : FILLED) * all.size
+  )
+    return null;
   // A frame with most of its text in one box is a picture's or a page's.
   const most = Math.max(...[...held.values()].map((list) => list.length));
   if (most > 25 && most > 0.5 * count) return null;
@@ -269,12 +321,33 @@ function grid<R extends Inked>(
   // Boxes that mostly hold articles are a magazine's, unless there are
   // enough of them with something short to be a table's.
   if (long > 0.5 * said && held.size < 12) return null;
+  // A cell is a box. Bars of different heights bound shapes that are not.
+  const bounds = new Map<number, [number, number, number, number, number]>();
+  for (let r = 0; r < rows; r++)
+    for (let c = 0; c < cols; c++) {
+      const key = cells.of(at(r, c));
+      const b = bounds.get(key) ?? [r, c, r, c, 0];
+      bounds.set(key, [
+        Math.min(b[0], r),
+        Math.min(b[1], c),
+        Math.max(b[2], r),
+        Math.max(b[3], c),
+        b[4] + 1,
+      ]);
+    }
+  const bent = [...held.keys()].filter((key) => {
+    const [r0, c0, r1, c1, n] = bounds.get(key)!;
+    return n < (r1 - r0 + 1) * (c1 - c0 + 1);
+  });
+  if (bent.some((key) => bounds.get(key)![4] > 0.2 * rows * cols)) return null;
   // One box over most of the rest is a frame with things drawn in it.
   const size = new Map<number, number>();
   for (let i = 0; i < rows * cols; i++)
     size.set(cells.of(i), (size.get(cells.of(i)) ?? 0) + 1);
   if (rows * cols > 4 && Math.max(...size.values()) > 0.5 * rows * cols)
     return null;
+  const parted = unparted(runs, [...held.values()], lay, ys, box, cols);
+  if (parted) return parted;
   let table = Array.from({ length: rows }, (_, r) =>
     Array.from({ length: cols }, (_, c) => laid.get(cells.of(at(r, c))) ?? []),
   );
@@ -291,6 +364,34 @@ function grid<R extends Inked>(
     .map((row) => row.filter((_, c) => wide[c]))
     .filter((row) => row.some((cell) => cell.length));
   return finished(table, box, runs);
+}
+
+/** A grid that draws a line between only some of its columns, read by its
+ *  text as one between rules is; null for a grid that draws them all. */
+function unparted<R extends Inked>(
+  runs: R[],
+  held: R[][],
+  lay: Lay<R>,
+  ys: number[],
+  box: Box,
+  cols: number,
+): Found<R> | null {
+  const several = held.flatMap((list) =>
+    segsOf(lay(list)).filter((band) => band.length > 1),
+  );
+  if (several.length < 3 || several.flat().some((s) => wordCount(s) > 4))
+    return null;
+  const inside = new Set(held.flat());
+  const list = runs.filter((run) => inside.has(run));
+  const rows = segsOf(lay(list));
+  const columns = columnsOf(rows);
+  if (
+    several.length < 0.5 * rows.length ||
+    columns.length <= cols ||
+    rows.flat().length < 0.5 * rows.length * columns.length
+  )
+    return null;
+  return finished(cellsOf(rows, columns, ys.slice(1, -1)), box, list);
 }
 
 /** A row of the grid as the rows it is: several, where the lines drawn
@@ -326,6 +427,7 @@ function broken<R extends Inked>(
   const mids = most.map((line) => midY(boxOf(line)));
   const pitch = median(mids.slice(1).map((m, i) => m - mids[i]));
   const out = mids.map(() => row.map((): R[][] => []));
+  let off = 0;
   for (let c = 0; c < row.length; c++)
     for (const line of row[c]) {
       const m = midY(boxOf(line));
@@ -333,10 +435,11 @@ function broken<R extends Inked>(
       mids.forEach((v, i) => {
         if (Math.abs(v - m) < Math.abs(mids[best] - m)) best = i;
       });
-      if (Math.abs(mids[best] - m) > 0.45 * pitch) return [row];
+      // One set between two of them, now and then, is merged over both.
+      if (Math.abs(mids[best] - m) > 0.45 * pitch) off += 1;
       out[best][c].push(line);
     }
-  return out;
+  return off > 0.05 * row.flat().length ? [row] : out;
 }
 
 // ---- columns told by the text ------------------------------------------------
@@ -356,6 +459,8 @@ const wordsOf = <R extends Inked>(seg: Seg<R>) =>
     .join(" ")
     .split(/\s+/)
     .filter(Boolean);
+
+const textOf = <R extends Inked>(seg: Seg<R>) => wordsOf(seg).join(" ");
 
 /** The scripts set without spaces between words. */
 const UNSPACED =
@@ -458,6 +563,12 @@ function cellsOf<R extends Inked>(
     rows.filter((row) => part(row) === first).length <= 4 &&
     rows.some((row) => part(row) !== first);
 
+  const goesOn = wrapped(
+    rows,
+    columns,
+    part,
+    (row, next) => top(next) - low(row),
+  );
   const out: R[][][][] = [];
   let last: Seg<R>[] | null = null;
   for (const row of rows) {
@@ -481,15 +592,50 @@ function cellsOf<R extends Inked>(
       part(row) === part(last) &&
       (head
         ? !spans && !spanning(above)
-        : cells[0].length === 0 &&
-          filled <= columns.length / 2 &&
-          filled < above.filter((cell) => cell.length).length &&
-          top(row) - low(last) <= Math.max(1.25 * tight, 0.8 * loose));
+        : goesOn.has(row) ||
+          (cells[0].length === 0 &&
+            filled <= columns.length / 2 &&
+            filled < above.filter((cell) => cell.length).length &&
+            top(row) - low(last) <= Math.max(1.25 * tight, 0.8 * loose)));
     if (joined) cells.forEach((cell, c) => (above[c] = [...above[c], ...cell]));
     else out.push(cells);
     last = row;
   }
   return out;
+}
+
+/** The lines of `rows` that go on from the one above, its cells wrapped: the
+ *  space between rows is wider than between a row's own lines, and some
+ *  column -- a date, an amount -- has something on every row's first line
+ *  and on no other. Without that column, the wider space parts groups. */
+function wrapped<R extends Inked>(
+  rows: Seg<R>[][],
+  columns: Span[],
+  part: (row: Seg<R>[]) => number,
+  gap: (row: Seg<R>[], next: Seg<R>[]) => number,
+): Set<Seg<R>[]> {
+  const none = new Set<Seg<R>[]>();
+  const body = rows.filter((row) => part(row) === part(rows[rows.length - 1]));
+  const unit = median(body.flat().map((s) => s.box.h));
+  const gaps = body.slice(1).map((row, i) => gap(body[i], row));
+  const sorted = [...gaps].sort((a, b) => a - b);
+  let cut = 0;
+  let jump = 0.3 * unit;
+  sorted.slice(1).forEach((g, i) => {
+    if (g - sorted[i] > jump)
+      [cut, jump] = [(g + sorted[i]) / 2, g - sorted[i]];
+  });
+  if (!cut) return none;
+  const on = body.slice(1).filter((_, i) => gaps[i] < cut);
+  const firsts = body.filter((row) => !on.includes(row));
+  if (firsts.length < 3 || on.length < 2) return none;
+  const has = (row: Seg<R>[], c: number) =>
+    row.some((seg) => nearest(seg.box, columns) === c);
+  const keyed = columns.some(
+    (_, c) =>
+      firsts.every((row) => has(row, c)) && !on.some((row) => has(row, c)),
+  );
+  return keyed ? new Set(on) : none;
 }
 
 /** Whether one cell of a row is written in several. */
@@ -593,10 +739,16 @@ function ruled<R extends Inked>(
       );
       return inside.length ? segsOf(lay(inside)) : [];
     });
+    const entries = listed(parts, set);
+    if (entries) {
+      found.push(entries);
+      continue;
+    }
     const tabular = parts.map((rows) => {
       const several = rows.filter((row) => row.length > 1);
       if (several.length === 0 || several.length < 0.5 * rows.length)
         return false;
+      if (rows.length === 1 && CAPTION.test(textOf(rows[0][0]))) return false;
       const columns = columnsOf(rows);
       const segs = rows.flat();
       const sizes = segs.map((s) => median(s.runs.map((r) => r.size)));
@@ -611,7 +763,10 @@ function ruled<R extends Inked>(
         columns.length > 1 &&
         !apart &&
         Math.max(...sizes) <= 2 * unit &&
-        segs.length >= 0.4 * rows.length * columns.length &&
+        segs.length >=
+          (rows.length > 8 && columns.length > 3 ? 0.25 : 0.4) *
+            rows.length *
+            columns.length &&
         segs.reduce((sum, s) => sum + wordCount(s), 0) <=
           (columns.length === 2 ? 5 : 7) * segs.length &&
         columns.filter((c) => rows.length >= 8 && prose(rows, c)).length < 2 &&
@@ -657,6 +812,66 @@ function ruled<R extends Inked>(
     }
   }
   return found;
+}
+
+/** `parts`, what is between each two of `rules`, as a table with a row in
+ *  each: terms and what they mean, a rule under every one. The first line
+ *  of each starts every column, and what is under it wraps. */
+function listed<R extends Inked>(
+  parts: Seg<R>[][][],
+  rules: Rule[],
+): Found<R> | null {
+  const rows = parts.filter((lines) => lines.length);
+  if (rows.length < 3 || rows.some((lines) => lines[0].length < 2)) return null;
+  const starts = rows[0][0].map((seg) => seg.box.x);
+  const n = starts.length;
+  if (
+    rows.some(
+      ([first]) =>
+        first.length !== n ||
+        first.some((seg, c) => Math.abs(seg.box.x - starts[c]) > 4),
+    )
+  )
+    return null;
+  const under = rows.flatMap((lines) => lines.slice(1));
+  if (
+    !under.length ||
+    under.filter((l) => l.length > 1).length > 0.3 * under.length
+  )
+    return null;
+  const at = (seg: Seg<R>) =>
+    starts.filter((x) => seg.box.x >= x - 4).length - 1;
+  const strays = rows
+    .flat(2)
+    .some(
+      (seg) =>
+        at(seg) < 0 || right(seg.box) > (starts[at(seg) + 1] ?? Infinity),
+    );
+  if (strays) return null;
+  const cells = rows.map((lines) =>
+    starts.map((_, c) =>
+      lines.flatMap((line) => {
+        const own = line
+          .filter((seg) => at(seg) === c)
+          .flatMap((seg) => seg.runs);
+        return own.length ? [own] : [];
+      }),
+    ),
+  );
+  // The terms are short: the columns of a page between its rules are not.
+  if (median(rows.map(([first]) => wordCount(first[0]))) > 5) return null;
+  if (median(cells.map((row) => row[0].length)) > 2) return null;
+  const last = rules[rules.length - 1];
+  return finished(
+    cells,
+    {
+      x: rules[0].from,
+      y: rules[0].at,
+      w: rules[0].to - rules[0].from,
+      h: last.at - rules[0].at,
+    },
+    cells.flat(3),
+  );
 }
 
 // ---- with no lines -----------------------------------------------------------
@@ -705,6 +920,12 @@ function believed<R extends Inked>(rows: Seg<R>[][]): Found<R> | null {
   const texts = segs.map((s) => wordsOf(s).join(" "));
   if (texts.filter((t) => LEADERS.test(t)).length > 0.2 * rows.length)
     return null;
+  // Mathematics lines up too, a sign or a letter at a time. A dash is a
+  // table's, for a cell with nothing to say.
+  const bare = texts.filter(
+    (t) => !/[\p{L}\p{N}]{2}|^[\p{N}\p{Pd}−…]$/u.test(t),
+  );
+  if (bare.length > 0.3 * texts.length) return null;
   const own = columns.map((_, c) =>
     segs.filter((s) => {
       const at = within(s.box, columns);
@@ -751,19 +972,31 @@ export function findTables<R extends Inked>(
 ): { tables: Found<R>[]; rest: R[] } {
   const tables: Found<R>[] = [];
   let rest = runs;
+  /** A piece of a run cut between two cells, and the run. */
+  const cutFrom = new Map<R, R>();
   const take = (found: Found<R>[]) => {
     for (const table of found) {
-      const inside = new Set(table.rows.flat(3));
+      const held = new Set(table.rows.flat(3));
+      const inside = new Set([...held].map((run) => cutFrom.get(run) ?? run));
+      const left = new Set(rest);
       // Not one that shares its text with one already found.
       if ([...inside].some((run) => !left.has(run))) continue;
-      for (const run of inside) left.delete(run);
+      // A run cut at the table's edge leaves what is past it.
+      const past = [...cutFrom].flatMap(([piece, run]) =>
+        inside.has(run) && !inside.has(piece) && !held.has(piece)
+          ? [piece]
+          : [],
+      );
+      rest = [...rest.filter((run) => !inside.has(run)), ...past];
       tables.push(table);
     }
-    rest = runs.filter((run) => left.has(run));
+    cutFrom.clear();
   };
-  const left = new Set(runs);
   const rules = { across: merged(drawn.across), down: merged(drawn.down) };
-  take(webs(rules).flatMap((web) => grid(web, rest, lay) ?? []));
+  for (const web of webs(rules)) {
+    const table = grid(web, rest, lay, cutFrom);
+    take(table ? [table] : []);
+  }
   take(ruled(merged(drawn.across.filter((r) => !r.edge)), rest, lay));
   take(unruled(rest, lay));
   return { tables, rest };

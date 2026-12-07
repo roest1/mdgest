@@ -221,7 +221,12 @@ function heading(block: Block, text: string): string {
  *  says, which is what a mark has to pair with; `plain`, that no marks are
  *  written in it. */
 function escapeCell(text: string, whole: string, plain: boolean): string {
-  const once = (mark: string) => plain && whole.split(mark).length <= 2;
+  // To pair, one has to come before a word and another after one.
+  const once = (mark: string) =>
+    plain &&
+    !new RegExp(`\\${mark}[^\\s${mark}](?:.*[^\\s${mark}])?\\${mark}`).test(
+      whole,
+    );
   const bracket = !plain || /\][([:]|\[\^/.test(whole);
   return text
     .replace(/[\\`|]/g, "\\$&")
