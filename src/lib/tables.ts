@@ -597,12 +597,33 @@ function prose<R extends Inked>(rows: Seg<R>[][], [a, z]: Span): boolean {
   return cased.length < 0.5 * own.length || low.length >= 0.25 * cased.length;
 }
 
-/** `rows`, between rules at `breaks`, as a table's rows in `columns`. */
+/** `seg` as the stretches it is: cut at a gap wider than between words,
+ *  where what is either side is in columns of its own. */
+function apart<R extends Inked>(seg: Seg<R>, columns: Span[]): Seg<R>[] {
+  const out: R[][] = [[seg.runs[0]]];
+  for (const run of seg.runs.slice(1)) {
+    const open = out[out.length - 1];
+    const gap = run.box.x - right(open[open.length - 1].box);
+    if (
+      gap > 0.4 * run.size &&
+      nearest(boxOf(open), columns) !== nearest(run.box, columns)
+    )
+      out.push([run]);
+    else open.push(run);
+  }
+  return out.map((runs) => ({ runs, box: boxOf(runs) }));
+}
+
+/** `rows`, between rules at `breaks`, as a table's rows in `columns`. The
+ *  `short` rules are the ones drawn under a heading, over the columns it is
+ *  the heading of. */
 function cellsOf<R extends Inked>(
   rows: Seg<R>[][],
   columns: Span[],
   breaks: number[],
+  short: Rule[] = [],
 ): R[][][][] {
+  rows = rows.map((row) => row.flatMap((seg) => apart(seg, columns)));
   const top = (row: Seg<R>[]) => Math.min(...row.map((s) => s.box.y));
   const low = (row: Seg<R>[]) => Math.max(...row.map((s) => bottom(s.box)));
   const part = (row: Seg<R>[]) =>
@@ -619,6 +640,27 @@ function cellsOf<R extends Inked>(
     rows.filter((row) => part(row) === first).length <= 4 &&
     rows.some((row) => part(row) !== first);
 
+  /** How many levels of short rules a row of the heading is under. */
+  const under = (row: Seg<R>[]) =>
+    levels(short.filter((r) => r.at < midY(row[0].box))).length;
+  /** The columns a heading's stretch is over: the ones its rule is. */
+  const headed = (seg: Seg<R>): number[] => {
+    const rule = short
+      .filter(
+        (r) =>
+          r.at > midY(seg.box) &&
+          r.at - bottom(seg.box) < 3.5 * seg.box.h &&
+          midX(seg.box) > r.from &&
+          midX(seg.box) < r.to,
+      )
+      .sort((p, q) => p.at - q.at)[0];
+    const over = rule
+      ? columns.flatMap(([a, z], c) =>
+          (a + z) / 2 > rule.from && (a + z) / 2 < rule.to ? [c] : [],
+        )
+      : [];
+    return over.length ? over : within(seg.box, columns);
+  };
   const goesOn = wrapped(
     rows,
     columns,
@@ -629,7 +671,9 @@ function cellsOf<R extends Inked>(
   let last: Seg<R>[] | null = null;
   for (const row of rows) {
     const head = part(row) === first && ruledHead;
-    const placed = row.map((seg) => within(seg.box, columns));
+    const placed = row.map((seg) =>
+      head ? headed(seg) : within(seg.box, columns),
+    );
     const cells = columns.map((): R[][] => []);
     row.forEach((seg, i) => {
       // Only a heading is written over every column it covers. A label in
@@ -647,7 +691,10 @@ function cellsOf<R extends Inked>(
       last !== null &&
       part(row) === part(last) &&
       (head
-        ? !spans && !spanning(above)
+        ? under(row) === under(last) &&
+          (under(rows[0]) !== under(last) ||
+            short.some((r) => r.at > midY(row[0].box)) ||
+            (!spans && !spanning(above)))
         : goesOn.has(row) ||
           (cells[0].length === 0 &&
             filled <= columns.length / 2 &&
@@ -799,7 +846,10 @@ function ruled<R extends Inked>(
       // Type far over the rest's size is a watermark, if there is little.
       const unit = median(inside.map((r) => r.size));
       const sized = inside.filter((r) => r.size <= 2 * unit);
-      const own = inside.length - sized.length <= 5 ? sized : inside;
+      const own =
+        inside.length >= 20 && inside.length - sized.length <= 5
+          ? sized
+          : inside;
       return own.length ? segsOf(lay(own)) : [];
     });
     const entries = listed(parts, set);
@@ -862,10 +912,21 @@ function ruled<R extends Inked>(
         w: set[0].to - set[0].from,
         h: set[end + 1].at - set[i].at,
       };
+      // Between two rules and no more, a line or two set at each side is a
+      // page's head or its foot.
+      const slight = end === i && columns.length === 2 && rows.length < 4;
+      const short = across.filter(
+        (r) =>
+          r.at > box.y + SNAP &&
+          r.at < box.y + box.h - SNAP &&
+          r.from > a &&
+          r.to < z &&
+          !set.some((full) => Math.abs(full.at - r.at) <= SNAP),
+      );
       const table =
-        columns.length > 1 && rows.length > 1
+        columns.length > 1 && rows.length > 1 && !slight
           ? finished(
-              cellsOf(rows, columns, breaks),
+              cellsOf(rows, columns, breaks, short),
               box,
               rows.flat().flatMap((s) => s.runs),
             )
