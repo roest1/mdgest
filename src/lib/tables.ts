@@ -30,6 +30,9 @@ export interface Rule {
   at: number;
   from: number;
   to: number;
+  /** The edge of a filled shape, and not a line of its own: it bounds a
+   *  cell as a line does, but a slide's background has edges too. */
+  edge: boolean;
 }
 
 export interface Rules {
@@ -60,10 +63,16 @@ const BRIDGE = 3;
 const BORDERED = 0.6;
 /** Of a grid's cells, how many must hold text: a chart's few do. */
 const FILLED = 0.35;
+/** Of the cells of a table with no lines, how many must hold text: labels
+ *  scattered over a chart line up now and then, and leave the rest blank. */
+const SPARSE = 0.5;
 /** More crossings than this to look at, and the page is a drawing. */
 const DRAWING = 4_000_000;
 /** The shortest rule a table is set between. */
 const MIN_RULE = 60;
+/** Rows between two rules further apart than this (× the type's size) are
+ *  not one table's: a masthead's scattered lines. */
+const FAR = 4;
 /** Rules whose ends are this close are the rules of one table. */
 const SAME_ENDS = 8;
 
@@ -89,8 +98,10 @@ export function merged(rules: Rule[]): Rule[] {
   for (const level of levels(rules)) {
     let open: Rule | null = null;
     for (const r of level.sort((a, b) => a.from - b.from)) {
-      if (open && r.from <= open.to + BRIDGE) open.to = Math.max(open.to, r.to);
-      else out.push((open = { ...r }));
+      if (open && r.from <= open.to + BRIDGE) {
+        open.to = Math.max(open.to, r.to);
+        open.edge &&= r.edge;
+      } else out.push((open = { ...r }));
     }
   }
   return out;
@@ -232,6 +243,9 @@ function grid<R extends Inked>(
   const all = new Set<number>();
   for (let i = 0; i < rows * cols; i++) all.add(cells.of(i));
   if (count < 4 || held.size < 3 || held.size < FILLED * all.size) return null;
+  // A frame with most of its text in one box is a picture's or a page's.
+  const most = Math.max(...[...held.values()].map((list) => list.length));
+  if (most > 25 && most > 0.5 * count) return null;
 
   const laid = new Map<number, R[][]>();
   for (const [key, list] of held)
@@ -321,6 +335,19 @@ const wordsOf = <R extends Inked>(seg: Seg<R>) =>
     .split(/\s+/)
     .filter(Boolean);
 
+/** The scripts set without spaces between words. */
+const UNSPACED =
+  /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Thai}]/gu;
+
+/** About how many words a stretch is: in a script that sets no spaces, one
+ *  for every two characters. */
+function wordCount<R extends Inked>(seg: Seg<R>): number {
+  const text = seg.runs.map((r) => r.text).join(" ");
+  const unspaced = text.match(UNSPACED)?.length ?? 0;
+  const rest = text.replace(UNSPACED, " ").match(/[\p{L}\p{N}]\S*/gu);
+  return unspaced / 2 + (rest?.length ?? 0);
+}
+
 type Span = [number, number];
 
 /** The columns `rows` are set in, left to right. The rows with the most
@@ -379,7 +406,7 @@ function nearest(box: Box, columns: Span[]): number {
 function prose<R extends Inked>(rows: Seg<R>[][], [a, z]: Span): boolean {
   const own = rows.flat().filter((s) => midX(s.box) >= a && midX(s.box) <= z);
   const full = own.filter(
-    (s) => s.box.w >= 0.8 * (z - a) && wordsOf(s).length >= 5,
+    (s) => s.box.w >= 0.8 * (z - a) && wordCount(s) >= 4.5,
   );
   return own.length >= 3 && full.length >= 0.5 * own.length;
 }
@@ -546,8 +573,20 @@ function ruled<R extends Inked>(
       if (several.length === 0 || several.length < 0.5 * rows.length)
         return false;
       const columns = columnsOf(rows);
+      const segs = rows.flat();
+      const sizes = segs.map((s) => median(s.runs.map((r) => r.size)));
+      const unit = median(sizes);
+      const apart = rows.some(
+        (row, k) =>
+          k > 0 &&
+          row[0].box.y - Math.max(...rows[k - 1].map((s) => bottom(s.box))) >
+            FAR * unit,
+      );
       return (
         columns.length > 1 &&
+        !apart &&
+        Math.max(...sizes) <= 2 * unit &&
+        segs.length >= 0.4 * rows.length * columns.length &&
         columns.filter((c) => prose(rows, c)).length * 2 < columns.length
       );
     });
@@ -652,12 +691,21 @@ function believed<R extends Inked>(rows: Seg<R>[][]): Found<R> | null {
   if (own[0].every((s) => MARKER.test(wordsOf(s).join(" ")))) {
     if (n < 3) return null;
   }
+  // Some column past the first holds short entries: an index set in
+  // columns lines up as well as a table, but every column of it is words.
+  const short = own.slice(1).some((list) => {
+    const all = list.reduce((sum, s) => sum + wordCount(s), 0);
+    return list.length >= 3 && all <= 1.7 * list.length;
+  });
+  if (!short) return null;
   if (n === 2) {
     const numbers = own[1].filter((s) => NUMBER.test(wordsOf(s).join(" ")));
     if (rows.length < 4 || numbers.length < 0.6 * own[1].length) return null;
   }
-  const words = segs.reduce((sum, s) => sum + wordsOf(s).length, 0);
+  const words = segs.reduce((sum, s) => sum + wordCount(s), 0);
   if (words > 5 * segs.length) return null;
+  if (n > 3 * rows.length || segs.length < SPARSE * rows.length * n)
+    return null;
   return finished(
     cellsOf(rows, columns, []),
     boxOf(segs.flatMap((s) => s.runs)),
@@ -688,7 +736,7 @@ export function findTables<R extends Inked>(
   const left = new Set(runs);
   const rules = { across: merged(drawn.across), down: merged(drawn.down) };
   take(webs(rules).flatMap((web) => grid(web, rest, lay) ?? []));
-  take(ruled(rules.across, rest, lay));
+  take(ruled(merged(drawn.across.filter((r) => !r.edge)), rest, lay));
   take(unruled(rest, lay));
   return { tables, rest };
 }

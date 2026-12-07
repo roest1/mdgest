@@ -214,21 +214,46 @@ function heading(block: Block, text: string): string {
   return `${"#".repeat(Math.max(1, Math.min(6, block.level || 2)))} ${text}`;
 }
 
-/** A piece of a cell as markdown: its words escaped, a `|` among them, and
- *  styled and linked as they are printed. The space around them is outside
- *  the marks, which would not read as marks with it inside. */
-function cellSpan(
-  { text, bold, italic, href }: Span,
-  heading: boolean,
-): string {
-  const [, before, words, after] = /^(\s*)([\s\S]*?)(\s*)$/.exec(text)!;
-  if (!words) return before;
-  let said = words.replace(/[\\`*_[\]<&~|]/g, "\\$&");
-  if (href) said = `[${said}](${linkTarget(href).replaceAll("|", "%7C")})`;
-  // A heading's cells are bold as they are drawn.
-  if (bold && !heading) said = `**${said}**`;
-  if (italic) said = `*${said}*`;
-  return before + said + after;
+/** A cell's words with what would read as markup escaped, a `|` among it,
+ *  which would end the cell. Only where it would: a cell is short and is
+ *  often a number with a mark on it -- `0.31*`, `<.001`, `[25]`, `A & B` --
+ *  that is no markup with nothing to pair with. `whole` is all the cell
+ *  says, which is what a mark has to pair with; `plain`, that no marks are
+ *  written in it. */
+function escapeCell(text: string, whole: string, plain: boolean): string {
+  const once = (mark: string) => plain && whole.split(mark).length <= 2;
+  const bracket = !plain || /\][([:]|\[\^/.test(whole);
+  return text
+    .replace(/[\\`|]/g, "\\$&")
+    .replace(/<(?=[a-z/!?])/gi, "\\<")
+    .replace(/&(?=#|[a-z][a-z0-9]*;)/gi, "\\&")
+    .replace(/[*_~]/g, (c) => (once(c) ? c : `\\${c}`))
+    .replace(/[[\]]/g, (c) => (bracket ? `\\${c}` : c));
+}
+
+/** A cell as markdown: each piece styled and linked as it is printed. The
+ *  space around a piece goes outside its marks, which would not read as
+ *  marks with it inside. A heading's cells are drawn bold, so being bold
+ *  says nothing there. */
+function cellText(cell: Span[], heading: boolean): string {
+  const marked = cell.map((span) => ({
+    ...span,
+    bold: span.bold && !heading,
+  }));
+  const plain = !marked.some((s) => s.bold || s.italic || s.href);
+  const whole = cell.map((s) => s.text).join("");
+  return marked
+    .map(({ text, bold, italic, href }) => {
+      const [, before, words, after] = /^(\s*)([\s\S]*?)(\s*)$/.exec(text)!;
+      if (!words) return before;
+      let said = escapeCell(words, whole, plain);
+      if (href) said = `[${said}](${linkTarget(href).replaceAll("|", "%7C")})`;
+      if (bold) said = `**${said}**`;
+      if (italic) said = `*${said}*`;
+      return before + said + after;
+    })
+    .join("")
+    .trim();
 }
 
 /** A table's lines: its first row, the line that says it is a heading and
@@ -236,14 +261,7 @@ function cellSpan(
 function tableLines({ rows, align }: Table): string[] {
   const line = (cells: string[]) => `| ${cells.join(" | ")} |`;
   const written = rows.map((row, r) =>
-    line(
-      row.map((c) =>
-        c
-          .map((s) => cellSpan(s, r === 0))
-          .join("")
-          .trim(),
-      ),
-    ),
+    line(row.map((cell) => cellText(cell, r === 0))),
   );
   const under = align.map((a) =>
     a === "right" ? "--:" : a === "center" ? ":-:" : "---",

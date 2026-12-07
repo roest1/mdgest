@@ -1,0 +1,320 @@
+/** Tables: the three ways one is set -- in a grid, between rules, with no
+ *  lines -- what their cells hold, and what only looks like one. */
+
+import { LEADING, widthOf, type Pen, type Style } from "../fixtures/pdf";
+import type { Case } from "./case";
+import { joined, prose, TOP, X } from "./text";
+
+/** Baseline to baseline between a table's rows. */
+const ROW = 18;
+
+interface Spec {
+  x?: number;
+  y?: number;
+  widths: number[];
+  rows: string[][];
+  /** Columns set to the right. */
+  right?: number[];
+  style?: (r: number, c: number) => Style;
+}
+
+/** A table's words, the first row's baseline at `y`. */
+function words(pen: Pen, spec: Spec): void {
+  const { x = X, y = TOP, widths, rows, right = [], style } = spec;
+  rows.forEach((row, r) => {
+    let left = x;
+    row.forEach((text, c) => {
+      const look = style?.(r, c) ?? {};
+      const at = right.includes(c)
+        ? left + widths[c] - 4 - widthOf(text, look.size, look.face)
+        : left + 4;
+      if (text) pen.text(at, y + r * ROW, text, look);
+      left += widths[c];
+    });
+  });
+}
+
+/** Where row `r`'s top line goes. */
+const above = (r: number, y = TOP) => y - 12 + r * ROW;
+
+/** A table's words, and lines around every cell. */
+function grid(pen: Pen, spec: Spec): void {
+  words(pen, spec);
+  const { x = X, y = TOP, widths, rows } = spec;
+  const w = widths.reduce((a, b) => a + b, 0);
+  for (let r = 0; r <= rows.length; r++)
+    pen.stroke(x, above(r, y), x + w, above(r, y));
+  let left = x;
+  for (const width of [0, ...widths]) {
+    left += width;
+    pen.stroke(left, above(0, y), left, above(rows.length, y));
+  }
+}
+
+const PARTS = [
+  ["Part", "Stock", "Price"],
+  ["Gasket", "12", "4.50"],
+  ["Bearing", "8", "19.25"],
+  ["Coupling", "140", "102.00"],
+];
+const widths = [120, 80, 80];
+
+const table = (rows: string[][]) =>
+  `table ${rows.map((row) => row.join(" | ")).join(" / ")}`;
+
+export const tables: Case[] = [
+  // ---- a grid -------------------------------------------------------------
+  {
+    name: "tables-grid",
+    about:
+      "Lines around every cell make a table, and each column is set as the page sets it.",
+    pages: [(pen) => grid(pen, { widths, rows: PARTS, right: [1, 2] })],
+    blocks: [table(PARTS)],
+    markdown: [
+      "| Part | Stock | Price |",
+      "| --- | --: | --: |",
+      "| Gasket | 12 | 4.50 |",
+      "| Bearing | 8 | 19.25 |",
+      "| Coupling | 140 | 102.00 |",
+      "",
+    ].join("\n"),
+  },
+  {
+    name: "tables-grid-filled-lines",
+    about:
+      "The same, the lines drawn as thin filled boxes, as Word writes them.",
+    pages: [
+      (pen) => {
+        words(pen, { widths, rows: PARTS });
+        for (let r = 0; r <= 4; r++) pen.fill(X, above(r), 280, 0.5);
+        for (const x of [0, 120, 200, 280]) pen.fill(X + x, above(0), 0.5, 72);
+      },
+    ],
+    blocks: [table(PARTS)],
+  },
+  {
+    name: "tables-grid-merged",
+    about:
+      "A heading over two columns and a label beside two rows are written in each: markdown has no merged cells.",
+    pages: [
+      (pen) => {
+        const rows = [
+          ["Site", "Sales", ""],
+          ["", "Q1", "Q2"],
+          ["North", "10", "20"],
+          ["South", "30", "40"],
+        ];
+        words(pen, { widths, rows });
+        for (const r of [0, 2, 3, 4])
+          pen.stroke(X, above(r), X + 280, above(r));
+        pen.stroke(X + 120, above(1), X + 280, above(1));
+        for (const x of [0, 120, 280])
+          pen.stroke(X + x, above(0), X + x, above(4));
+        pen.stroke(X + 200, above(1), X + 200, above(4));
+      },
+    ],
+    blocks: [
+      table([
+        ["Site", "Sales", "Sales"],
+        ["Site", "Q1", "Q2"],
+        ["North", "10", "20"],
+        ["South", "30", "40"],
+      ]),
+    ],
+  },
+  {
+    name: "tables-grid-wrapped",
+    about: "A cell's wrapped lines are one cell, and an empty cell is kept.",
+    pages: [
+      (pen) => {
+        pen.text(X + 4, TOP, "Step");
+        pen.text(X + 64, TOP, "What to do");
+        pen.text(X + 224, TOP, "Sign");
+        pen.text(X + 4, TOP + 18, "First");
+        pen.lines(X + 64, TOP + 18, [
+          "Grease the pump bearings with",
+          "the approved lithium type",
+        ]);
+        pen.text(X + 4, TOP + 48, "Next");
+        pen.text(X + 64, TOP + 48, "Log the repair");
+        for (const y of [-12, 6, 36, 54])
+          pen.stroke(X, TOP + y, X + 280, TOP + y);
+        for (const x of [0, 60, 220, 280])
+          pen.stroke(X + x, TOP - 12, X + x, TOP + 54);
+      },
+    ],
+    blocks: [
+      table([
+        ["Step", "What to do", "Sign"],
+        [
+          "First",
+          "Grease the pump bearings with the approved lithium type",
+          "",
+        ],
+        ["Next", "Log the repair", ""],
+      ]),
+    ],
+  },
+  {
+    name: "tables-side-by-side",
+    about: "Two grids beside one another are two tables.",
+    pages: [
+      (pen) => {
+        const two = (rows: string[][]) => rows.map((row) => row.slice(0, 2));
+        grid(pen, { widths: [100, 80], rows: two(PARTS) });
+        grid(pen, { x: X + 260, widths: [100, 80], rows: two(PARTS) });
+      },
+    ],
+    blocks: [0, 1].map(() => table(PARTS.map((row) => row.slice(0, 2)))),
+  },
+  {
+    name: "tables-between-paragraphs",
+    about: "A table is read where it is among the text around it.",
+    pages: [
+      (pen) => {
+        pen.lines(X, TOP, prose(2));
+        grid(pen, { y: TOP + 60, widths, rows: PARTS });
+        pen.lines(X, TOP + 160, prose(2, 2));
+      },
+    ],
+    blocks: [`p ${joined(prose(2))}`, table(PARTS), `p ${joined(prose(2, 2))}`],
+  },
+
+  // ---- between rules --------------------------------------------------------
+  {
+    name: "tables-ruled",
+    about:
+      "Three rules across and no line down: the columns are told by the text.",
+    pages: [
+      (pen) => {
+        words(pen, { widths, rows: PARTS, right: [1, 2] });
+        for (const r of [0, 1, 4]) pen.stroke(X, above(r), X + 280, above(r));
+      },
+    ],
+    blocks: [table(PARTS)],
+  },
+  {
+    name: "tables-ruled-in-a-column",
+    about: "A ruled table in one column of a page, beside another's prose.",
+    pages: [
+      (pen) => {
+        const short = Array.from({ length: 8 }, (_, i) =>
+          i % 2
+            ? "kept beside the loading dock now."
+            : "Pumps are inspected yearly, parts",
+        );
+        pen.lines(X, TOP, short);
+        const rows = PARTS.map((row) => row.slice(0, 2));
+        words(pen, { x: 330, widths: [110, 60], rows });
+        for (const r of [0, 1, 4]) pen.stroke(330, above(r), 500, above(r));
+      },
+    ],
+    blocks: [
+      `p ${Array.from({ length: 8 }, (_, i) => (i % 2 ? "kept beside the loading dock now." : "Pumps are inspected yearly, parts")).join(" ")}`,
+      table(PARTS.map((row) => row.slice(0, 2))),
+    ],
+  },
+
+  // ---- with no lines ----------------------------------------------------------
+  {
+    name: "tables-unruled",
+    about: "Columns that hold down the page are a table with no line drawn.",
+    pages: [(pen) => words(pen, { widths, rows: PARTS, right: [1, 2] })],
+    blocks: [table(PARTS)],
+  },
+
+  // ---- cells --------------------------------------------------------------------
+  {
+    name: "tables-cell-style",
+    about:
+      "Bold and italic in a cell are kept, a link in one links, and a heading's bold is the heading's.",
+    pages: [
+      (pen) => {
+        grid(pen, {
+          widths,
+          rows: PARTS,
+          style: (r, c) => ({
+            face:
+              r === 0
+                ? "bold"
+                : r === 1 && c === 0
+                  ? "bold"
+                  : r === 2 && c === 0
+                    ? "italic"
+                    : "regular",
+          }),
+        });
+        pen.link(X + 2, TOP + 3 * ROW - 9, 60, 12, "https://example.com/c");
+      },
+    ],
+    blocks: [table(PARTS)],
+    markdown: [
+      "| Part | Stock | Price |",
+      "| --- | --- | --- |",
+      "| **Gasket** | 12 | 4.50 |",
+      "| *Bearing* | 8 | 19.25 |",
+      "| [Coupling](https://example.com/c) | 140 | 102.00 |",
+      "",
+    ].join("\n"),
+  },
+  {
+    name: "tables-cell-escapes",
+    about:
+      "A pipe in a cell does not end it, and a mark with nothing to pair with is left as printed.",
+    pages: [
+      (pen) =>
+        grid(pen, {
+          widths,
+          rows: [
+            ["a|b", "0.31*", "A & B"],
+            ["*x*", "<.001", "[25]"],
+          ],
+        }),
+    ],
+    blocks: ["table a|b | 0.31* | A & B / *x* | <.001 | [25]"],
+    markdown: [
+      "| a\\|b | 0.31* | A & B |",
+      "| --- | --- | --- |",
+      "| \\*x\\* | <.001 | [25] |",
+      "",
+    ].join("\n"),
+  },
+
+  // ---- not a table -----------------------------------------------------------
+  {
+    name: "tables-not-two-columns",
+    about: "Prose set in two columns is read down each, rules or none.",
+    pages: [
+      (pen) => {
+        const left = Array.from(
+          { length: 10 },
+          () => "Pumps are inspected yearly by the group",
+        );
+        const right = Array.from(
+          { length: 10 },
+          () => "Spare gaskets are kept in supply rooms",
+        );
+        pen.lines(X, TOP, left);
+        pen.lines(330, TOP, right);
+        pen.stroke(X, TOP - 20, 520, TOP - 20);
+        pen.stroke(X, TOP + 10 * LEADING, 520, TOP + 10 * LEADING);
+      },
+    ],
+    blocks: [
+      `p ${Array.from({ length: 10 }, () => "Pumps are inspected yearly by the group").join(" ")}`,
+      `p ${Array.from({ length: 10 }, () => "Spare gaskets are kept in supply rooms").join(" ")}`,
+    ],
+  },
+  {
+    name: "tables-not-a-box",
+    about: "A box drawn around a paragraph is not a table of one cell.",
+    pages: [
+      (pen) => {
+        pen.lines(X + 6, TOP, prose(3));
+        for (const y of [-14, 34]) pen.stroke(X, TOP + y, X + 400, TOP + y);
+        for (const x of [0, 400]) pen.stroke(X + x, TOP - 14, X + x, TOP + 34);
+      },
+    ],
+    blocks: [`p ${joined(prose(3))}`],
+  },
+];

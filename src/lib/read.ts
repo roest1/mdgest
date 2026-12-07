@@ -277,6 +277,7 @@ function noteRules(
   stroked: boolean,
   m: Matrix,
 ) {
+  let edge = false;
   const note = ([x0, y0]: number[], [x1, y1]: number[]) => {
     const [w, h] = [Math.abs(x1 - x0), Math.abs(y1 - y0)];
     if (h <= SLANT_PT && w >= MIN_ACROSS)
@@ -284,12 +285,14 @@ function noteRules(
         at: (y0 + y1) / 2,
         from: Math.min(x0, x1),
         to: Math.max(x0, x1),
+        edge,
       });
     else if (w <= SLANT_PT && h >= MIN_DOWN)
       rules.down.push({
         at: (x0 + x1) / 2,
         from: Math.min(y0, y1),
         to: Math.max(y0, y1),
+        edge,
       });
   };
   let shape: [number, number][] = [];
@@ -298,6 +301,7 @@ function noteRules(
   const close = () => {
     if (shape.length > 1) {
       const { x, y, w, h } = around(shape);
+      edge = !stroked && Math.min(w, h) > RULE_PT;
       if (!stroked && Math.min(w, h) <= RULE_PT) {
         if (w > h) note([x, y + h / 2], [x + w, y + h / 2]);
         else note([x + w / 2, y], [x + w / 2, y + h]);
