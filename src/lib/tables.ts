@@ -1007,7 +1007,16 @@ const OUTLINE = /^\d+(?:\.\d+)*\.?$/;
 const MARKER = /^(?:[(]?(?:\d{1,3}|[a-z]|[ivx]{1,4})[.)]|[•▪■●○◦\-–*])$/i;
 
 function unruled<R extends Inked>(runs: R[], lay: Lay<R>): Found<R>[] {
-  const bands = segsOf(lay(runs)).sort((p, q) => p[0].box.y - q[0].box.y);
+  return among(segsOf(lay(runs)), 0);
+}
+
+/** The tables among `lines`. Where they turn out to be a page's prose set in
+ *  columns, with perhaps a table in one of them or over them all, the lines
+ *  are looked at again without the prose: `depth` is how many times. */
+function among<R extends Inked>(lines: Seg<R>[][], depth: number): Found<R>[] {
+  const bands = lines
+    .filter((band) => band.length)
+    .sort((p, q) => p[0].box.y - q[0].box.y);
   const found: Found<R>[] = [];
   let open: Seg<R>[][] = [];
   const close = () => {
@@ -1015,10 +1024,28 @@ function unruled<R extends Inked>(runs: R[], lay: Lay<R>): Found<R>[] {
     while (open.length && open[0].length < 2) open.shift();
     const table = open.length >= 3 ? believed(open) : null;
     if (table) found.push(table);
+    else if (open.length >= 3 && depth < 2) {
+      const columns = columnsOf(open);
+      const read = columns.filter((c) => prose(open, c));
+      const rest = open.map((band) =>
+        band.filter(
+          ({ box }) => !read.some(([a, z]) => midX(box) >= a && midX(box) <= z),
+        ),
+      );
+      if (read.length) found.push(...among(rest, depth + 1));
+    }
     open = [];
   };
   for (const band of bands) {
     const prev = open[open.length - 1];
+    // Lines of prose side by side, or a caption: what is above has ended.
+    if (
+      CAPTION.test(textOf(band[0])) ||
+      (band.length > 1 && band.every((seg) => wordCount(seg) >= 5))
+    ) {
+      close();
+      continue;
+    }
     if (prev) {
       const size = median(band.flatMap((s) => s.runs.map((r) => r.size)));
       const gap = band[0].box.y - Math.max(...prev.map((s) => bottom(s.box)));
@@ -1032,6 +1059,25 @@ function unruled<R extends Inked>(runs: R[], lay: Lay<R>): Found<R>[] {
   }
   close();
   return found;
+}
+
+/** Whether two columns of words are a table's and not a page's: short
+ *  entries, nearly all of them in twos, each column starting on one edge and
+ *  each entry as an entry does. */
+function paired<R extends Inked>(rows: Seg<R>[][], columns: Span[]): boolean {
+  const twos = rows.filter((row) => row.length === 2);
+  if (twos.length < 6 || twos.length < 0.85 * rows.length) return false;
+  return columns.every(([a], c) => {
+    const own = twos.map((row) => row[c]);
+    const low = own.filter((s) => /^\p{Ll}/u.test(textOf(s)));
+    const words = own.reduce((sum, s) => sum + wordCount(s), 0);
+    return (
+      own.filter((s) => Math.abs(s.box.x - a) <= 2).length >=
+        0.9 * own.length &&
+      low.length <= 0.1 * own.length &&
+      words <= 4 * own.length
+    );
+  });
 }
 
 /** `rows` as a table, if they are one: set in columns that hold down the
@@ -1081,10 +1127,11 @@ function believed<R extends Inked>(rows: Seg<R>[][]): Found<R> | null {
     const all = list.reduce((sum, s) => sum + wordCount(s), 0);
     return list.length >= 3 && all <= 1.7 * list.length;
   });
-  if (!short) return null;
+  if (!short && !(n === 2 && paired(rows, columns))) return null;
   if (n === 2) {
-    const numbers = own[1].filter((s) => NUMBER.test(wordsOf(s).join(" ")));
-    if (rows.length < 4 || numbers.length < 0.6 * own[1].length) return null;
+    const numbers = own[1].filter((s) => NUMBER.test(textOf(s)));
+    const figures = rows.length >= 4 && numbers.length >= 0.6 * own[1].length;
+    if (!figures && !paired(rows, columns)) return null;
   }
   const words = segs.reduce((sum, s) => sum + wordCount(s), 0);
   if (words > 3.5 * segs.length) return null;
