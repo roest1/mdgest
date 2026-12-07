@@ -1,0 +1,13 @@
+# EdgeParse, a peer baseline, pinned: this file names its version and
+# `uv.lock` beside it every package under it. Run by
+# `bun run bench:accuracy <name> --tool edgeparse`. On 3.13, the newest
+# Python it is published built for.
+[project]
+name = "mdgest-bench-edgeparse"
+version = "0"
+requires-python = "==3.13.*"
+# pypdf counts the pages, which EdgeParse does not say.
+dependencies = ["edgeparse==0.3.2", "pypdf[crypto]"]
+
+[tool.uv]
+package = false
