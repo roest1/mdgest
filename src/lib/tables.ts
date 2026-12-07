@@ -145,6 +145,14 @@ class Joined {
   join(a: number, b: number) {
     this.parent[this.of(a)] = this.of(b);
   }
+  /** All that are joined to `key`, itself among them. */
+  among(key: number): number[] {
+    return this.parent.flatMap((_, i) => (this.of(i) === key ? [i] : []));
+  }
+  /** Part the `n` from `i` on, which are all of their set. */
+  part(i: number, n: number) {
+    for (let k = i; k < i + n; k++) this.parent[k] = k;
+  }
 }
 
 /** The lines that cross or meet, together. */
@@ -262,6 +270,7 @@ function grid<R extends Inked>(
         cells.join(at(r, c), at(r + 1, c));
     }
 
+  split(cells, runs, lay, xs, ys);
   const box = { x: xs[0], y: ys[0], w: xs[cols] - xs[0], h: ys[rows] - ys[0] };
   const held = new Map<number, R[]>();
   let count = 0;
@@ -368,6 +377,44 @@ function grid<R extends Inked>(
     .map((row) => row.filter((_, c) => wide[c]))
     .filter((row) => row.some((cell) => cell.length));
   return finished(table, box, runs);
+}
+
+/** Part again the cells of a row that were joined for want of a line
+ *  between them, where what is in them is set in the columns the rest of the
+ *  grid shows: a stretch in each of several, and none over two. */
+function split<R extends Inked>(
+  cells: Joined,
+  runs: R[],
+  lay: Lay<R>,
+  xs: number[],
+  ys: number[],
+) {
+  const cols = xs.length - 1;
+  for (let r = 0; r + 1 < ys.length; r++)
+    for (let c = 0; c < cols;) {
+      const key = cells.of(r * cols + c);
+      let end = c;
+      while (end + 1 < cols && cells.of(r * cols + end + 1) === key) end += 1;
+      const alone = cells.among(key).every((i) => Math.floor(i / cols) === r);
+      if (end > c && alone) {
+        const inside = runs.filter(
+          ({ box }) =>
+            midX(box) > xs[c] &&
+            midX(box) < xs[end + 1] &&
+            midY(box) > ys[r] &&
+            midY(box) < ys[r + 1],
+        );
+        const segs = inside.length ? segsOf(lay(inside)).flat() : [];
+        const at = segs.map(({ box }) => stretch(xs, midX(box)));
+        const whole = segs.every(
+          ({ box }, i) =>
+            box.x >= xs[at[i]] - SNAP && right(box) <= xs[at[i] + 1] + SNAP,
+        );
+        if (whole && new Set(at).size > 1)
+          cells.part(r * cols + c, end - c + 1);
+      }
+      c = end + 1;
+    }
 }
 
 /** A grid that draws a line between only some of its columns, read by its
@@ -542,7 +589,12 @@ function prose<R extends Inked>(rows: Seg<R>[][], [a, z]: Span): boolean {
   const full = own.filter(
     (s) => s.box.w >= 0.8 * (z - a) && wordCount(s) >= 4.5,
   );
-  return own.length >= 3 && full.length >= 0.5 * own.length;
+  if (own.length < 3 || full.length < 0.5 * own.length) return false;
+  // Labels fill a column too, but each starts as a label does. Prose breaks
+  // its lines anywhere, and few words it breaks at are capitalized.
+  const cased = own.filter((s) => /^\p{Lu}|^\p{Ll}/u.test(textOf(s)));
+  const low = cased.filter((s) => /^\p{Ll}/u.test(textOf(s)));
+  return cased.length < 0.5 * own.length || low.length >= 0.25 * cased.length;
 }
 
 /** `rows`, between rules at `breaks`, as a table's rows in `columns`. */
@@ -639,7 +691,10 @@ function wrapped<R extends Inked>(
     (_, c) =>
       firsts.every((row) => has(row, c)) && !on.some((row) => has(row, c)),
   );
-  return keyed ? new Set(on) : none;
+  if (!keyed) return none;
+  // A line with figures of its own is a row, whatever label it is under.
+  const figures = on.filter((row) => row.some((s) => NUMBER.test(textOf(s))));
+  return figures.length > 0.2 * on.length ? none : new Set(on);
 }
 
 /** Whether one cell of a row is written in several. */
@@ -741,7 +796,11 @@ function ruled<R extends Inked>(
           midY(box) > set[i].at &&
           midY(box) < rule.at,
       );
-      return inside.length ? segsOf(lay(inside)) : [];
+      // Type far over the rest's size is a watermark, if there is little.
+      const unit = median(inside.map((r) => r.size));
+      const sized = inside.filter((r) => r.size <= 2 * unit);
+      const own = inside.length - sized.length <= 5 ? sized : inside;
+      return own.length ? segsOf(lay(own)) : [];
     });
     const entries = listed(parts, set);
     if (entries) {
@@ -986,7 +1045,11 @@ export function findTables<R extends Inked>(
   lay: Lay<R>,
 ): { tables: Found<R>[]; rest: R[] } {
   const tables: Found<R>[] = [];
-  let rest = runs;
+  // Type turned up the margin is no table's.
+  const turned = runs.filter(
+    ({ text, box }) => text.length > 3 && box.h > 2 * box.w,
+  );
+  let rest = turned.length ? runs.filter((r) => !turned.includes(r)) : runs;
   /** A piece of a run cut between two cells, and the run. */
   const cutFrom = new Map<R, R>();
   const take = (found: Found<R>[]) => {
@@ -1014,5 +1077,5 @@ export function findTables<R extends Inked>(
   }
   take(ruled(merged(drawn.across.filter((r) => !r.edge)), rest, lay));
   take(unruled(rest, lay));
-  return { tables, rest };
+  return { tables, rest: [...rest, ...turned] };
 }

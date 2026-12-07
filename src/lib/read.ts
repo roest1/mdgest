@@ -204,8 +204,9 @@ async function findDrawn(
         break;
       case OPS.paintFormXObjectBegin: {
         stack.push(ctm);
-        const m = args?.[0];
-        if (Array.isArray(m) && m.length === 6) ctm = mul(ctm, m as Matrix);
+        // pdf.js packs it as a Float32Array, not the array the types say.
+        const m = args?.[0] as ArrayLike<number> | null | undefined;
+        if (m?.length === 6) ctm = mul(ctm, Array.from(m) as Matrix);
         break;
       }
       case OPS.paintImageXObject:
