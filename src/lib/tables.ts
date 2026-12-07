@@ -921,6 +921,7 @@ function ruled<R extends Inked>(
           r.at < box.y + box.h - SNAP &&
           r.from > a &&
           r.to < z &&
+          r.to - r.from < 0.8 * box.w &&
           !set.some((full) => Math.abs(full.at - r.at) <= SNAP),
       );
       const table =
