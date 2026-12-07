@@ -66,6 +66,8 @@ const FILLED = 0.35;
 /** Of the cells of a table with no lines, how many must hold text: labels
  *  scattered over a chart line up now and then, and leave the rest blank. */
 const SPARSE = 0.5;
+/** A cell of more words than this is as long as an article. */
+const ARTICLE = 60;
 /** More crossings than this to look at, and the page is a drawing. */
 const DRAWING = 4_000_000;
 /** The shortest rule a table is set between. */
@@ -248,11 +250,31 @@ function grid<R extends Inked>(
   if (most > 25 && most > 0.5 * count) return null;
 
   const laid = new Map<number, R[][]>();
-  for (const [key, list] of held)
+  let said = 0;
+  let long = 0;
+  for (const [key, list] of held) {
+    const bands = lay(list);
+    // Type set in columns within a box is a page's: an article's frame.
+    const set = segsOf(bands);
+    if (set.filter((b) => b.length > 1 && b.every(wordy)).length >= 3)
+      return null;
+    const words = set.flat().reduce((sum, seg) => sum + wordCount(seg), 0);
+    said += words;
+    if (words > ARTICLE) long += words;
     laid.set(
       key,
-      lay(list).map((band) => band.flat()),
+      bands.map((band) => band.flat()),
     );
+  }
+  // Boxes that mostly hold articles are a magazine's, unless there are
+  // enough of them with something short to be a table's.
+  if (long > 0.5 * said && held.size < 12) return null;
+  // One box over most of the rest is a frame with things drawn in it.
+  const size = new Map<number, number>();
+  for (let i = 0; i < rows * cols; i++)
+    size.set(cells.of(i), (size.get(cells.of(i)) ?? 0) + 1);
+  if (rows * cols > 4 && Math.max(...size.values()) > 0.5 * rows * cols)
+    return null;
   let table = Array.from({ length: rows }, (_, r) =>
     Array.from({ length: cols }, (_, c) => laid.get(cells.of(at(r, c))) ?? []),
   );
@@ -347,6 +369,9 @@ function wordCount<R extends Inked>(seg: Seg<R>): number {
   const rest = text.replace(UNSPACED, " ").match(/[\p{L}\p{N}]\S*/gu);
   return unspaced / 2 + (rest?.length ?? 0);
 }
+
+/** A stretch long enough to be a line of prose. */
+const wordy = <R extends Inked>(seg: Seg<R>) => wordCount(seg) >= 3;
 
 type Span = [number, number];
 
@@ -587,6 +612,9 @@ function ruled<R extends Inked>(
         !apart &&
         Math.max(...sizes) <= 2 * unit &&
         segs.length >= 0.4 * rows.length * columns.length &&
+        segs.reduce((sum, s) => sum + wordCount(s), 0) <=
+          (columns.length === 2 ? 5 : 7) * segs.length &&
+        columns.filter((c) => rows.length >= 8 && prose(rows, c)).length < 2 &&
         columns.filter((c) => prose(rows, c)).length * 2 < columns.length
       );
     });
@@ -703,7 +731,7 @@ function believed<R extends Inked>(rows: Seg<R>[][]): Found<R> | null {
     if (rows.length < 4 || numbers.length < 0.6 * own[1].length) return null;
   }
   const words = segs.reduce((sum, s) => sum + wordCount(s), 0);
-  if (words > 5 * segs.length) return null;
+  if (words > 3.5 * segs.length) return null;
   if (n > 3 * rows.length || segs.length < SPARSE * rows.length * n)
     return null;
   return finished(
