@@ -7,7 +7,14 @@
  * list by construction. A person's edits are laid over each block first
  * (`shape`), and the result is written the same way. */
 
-import { LIST_ROLES, type Analysis, type Block, type Page } from "./analysis";
+import {
+  LIST_ROLES,
+  type Analysis,
+  type Block,
+  type Page,
+  type Span,
+  type Table,
+} from "./analysis";
 import { shape, type BlockEdit, type Edits } from "./edits";
 import {
   pageNumberIds,
@@ -18,9 +25,8 @@ import {
 import { anchors, linked } from "./links";
 
 /** A block as it was written: which page, its number on that page (the
- *  note on its box), and the source line it became, 1-based. `from` and
- *  `to` are one line today; a range, so a block written over several can
- *  say so without another field.
+ *  note on its box), and the source lines it became, 1-based: one, `from`
+ *  and `to` the same, for every block but a table, which has one a row.
  *
  * A hidden block is written as a comment, so it keeps its number and its
  * line. A deleted one became no lines and has no number: its `n`, `from`
@@ -208,6 +214,43 @@ function heading(block: Block, text: string): string {
   return `${"#".repeat(Math.max(1, Math.min(6, block.level || 2)))} ${text}`;
 }
 
+/** A piece of a cell as markdown: its words escaped, a `|` among them, and
+ *  styled and linked as they are printed. The space around them is outside
+ *  the marks, which would not read as marks with it inside. */
+function cellSpan(
+  { text, bold, italic, href }: Span,
+  heading: boolean,
+): string {
+  const [, before, words, after] = /^(\s*)([\s\S]*?)(\s*)$/.exec(text)!;
+  if (!words) return before;
+  let said = words.replace(/[\\`*_[\]<&~|]/g, "\\$&");
+  if (href) said = `[${said}](${linkTarget(href).replaceAll("|", "%7C")})`;
+  // A heading's cells are bold as they are drawn.
+  if (bold && !heading) said = `**${said}**`;
+  if (italic) said = `*${said}*`;
+  return before + said + after;
+}
+
+/** A table's lines: its first row, the line that says it is a heading and
+ *  how each column is set, and the rest. */
+function tableLines({ rows, align }: Table): string[] {
+  const line = (cells: string[]) => `| ${cells.join(" | ")} |`;
+  const written = rows.map((row, r) =>
+    line(
+      row.map((c) =>
+        c
+          .map((s) => cellSpan(s, r === 0))
+          .join("")
+          .trim(),
+      ),
+    ),
+  );
+  const under = align.map((a) =>
+    a === "right" ? "--:" : a === "center" ? ":-:" : "---",
+  );
+  return [written[0], line(under), ...written.slice(1)];
+}
+
 /** `text` as an HTML comment: there in the markdown's source, gone from
  *  any rendered view. `-->` inside it would end the comment early and let
  *  the rest render, so it is broken up. */
@@ -330,8 +373,12 @@ function writePage(page: Page, w: Writing, base: number): Written {
     // A block with no words -- blank text, or a picture that was not
     // kept -- is written nowhere, shown, hidden or deleted alike, and is
     // in neither map.
-    const words =
-      block.kind === "image" ? figure(block) : inline(block, w.goes?.[i]);
+    const table = block.table ? tableLines(block.table) : null;
+    const words = table
+      ? table[0]
+      : block.kind === "image"
+        ? figure(block)
+        : inline(block, w.goes?.[i]);
     if (!words) return;
     // Page furniture takes the document's setting, unless the block was
     // hidden or deleted by hand -- that decision stands. Looked for only
@@ -386,14 +433,25 @@ function writePage(page: Page, w: Writing, base: number): Written {
       // Inside a list the comment is indented into the item before it,
       // so the list goes on past it rather than ending there.
       let at: number;
-      if (inList) {
-        at = put(`${q}${listIndent}${comment(said)}`, block.id, page.n);
+      let to: number;
+      if (table) {
+        // A comment a row, so each line is whole on its own.
+        blank(page.n);
+        const rows = table.map((row) =>
+          put(`${q}${comment(row)}`, block.id, page.n),
+        );
+        [at, to] = [rows[0], rows[rows.length - 1]];
+        put("", null, page.n);
+        inList = false;
+      } else if (inList) {
+        at = to = put(`${q}${listIndent}${comment(said)}`, block.id, page.n);
       } else {
         blank(page.n);
-        at = put(`${q}${comment(said)}`, block.id, page.n);
+        at = to = put(`${q}${comment(said)}`, block.id, page.n);
         put("", null, page.n);
       }
-      if (block.quote) quoted.add(at - base);
+      if (block.quote)
+        for (let line = at; line <= to; line++) quoted.add(line - base);
       inQuote = block.quote;
       n += 1;
       placed.push({
@@ -401,7 +459,7 @@ function writePage(page: Page, w: Writing, base: number): Written {
         page: page.n,
         n,
         from: at,
-        to: at,
+        to,
         hidden: true,
         deleted: false,
         ...by,
@@ -419,9 +477,17 @@ function writePage(page: Page, w: Writing, base: number): Written {
     const after = lastItem;
     lastItem = item ? block.id : null;
     const q = block.quote ? "> " : "";
-    // Each block is one line of the source; `at` is that line.
+    // Each block is one line of the source, `at`, but a table, which goes
+    // on to the line `to`.
     let at: number;
-    if (block.kind === "image") {
+    let to: number | null = null;
+    if (table) {
+      blank(page.n);
+      const rows = table.map((row) => put(`${q}${row}`, block.id, page.n));
+      [at, to] = [rows[0], rows[rows.length - 1]];
+      put("", null, page.n);
+      inList = false;
+    } else if (block.kind === "image") {
       blank(page.n);
       at = put(`${q}${words}`, block.id, page.n);
       put("", null, page.n);
@@ -442,7 +508,8 @@ function writePage(page: Page, w: Writing, base: number): Written {
       put("", null, page.n);
       inList = false;
     }
-    if (block.quote) quoted.add(at - base);
+    if (block.quote)
+      for (let line = at; line <= (to ?? at); line++) quoted.add(line - base);
     inQuote = block.quote;
     n += 1;
     const anchor = w.ids?.[i];
@@ -451,7 +518,7 @@ function writePage(page: Page, w: Writing, base: number): Written {
       page: page.n,
       n,
       from: at,
-      to: at,
+      to: to ?? at,
       hidden: false,
       deleted: false,
       ...(item ? { item: { depth: item.depth, after } } : {}),
