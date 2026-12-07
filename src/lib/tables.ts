@@ -298,6 +298,10 @@ function grid<R extends Inked>(
   )
     return null;
   // A frame with most of its text in one box is a picture's or a page's.
+  const spoken = [...held.values()].filter((list) =>
+    list.some((run) => /[\p{L}\p{N}]/u.test(run.text)),
+  );
+  if (spoken.length < 3) return null;
   const most = Math.max(...[...held.values()].map((list) => list.length));
   if (most > 25 && most > 0.5 * count) return null;
 
@@ -878,6 +882,7 @@ function listed<R extends Inked>(
 
 const NUMBER = /^[^\p{L}]{0,3}\d[\d.,:/%\s–-]*\S{0,3}$/u;
 const LEADERS = /\.{4,}|(?:\. ){3,}/;
+const OUTLINE = /^\d+(?:\.\d+)*\.?$/;
 const MARKER = /^(?:[(]?(?:\d{1,3}|[a-z]|[ivx]{1,4})[.)]|[•▪■●○◦\-–*])$/i;
 
 function unruled<R extends Inked>(runs: R[], lay: Lay<R>): Found<R>[] {
@@ -937,9 +942,18 @@ function believed<R extends Inked>(rows: Seg<R>[][]): Found<R> | null {
   // Columns that hold: most rows have a stretch in each.
   const held = own.filter((list) => list.length >= 0.5 * several.length);
   if (held.length < 2) return null;
-  if (own[0].every((s) => MARKER.test(wordsOf(s).join(" ")))) {
-    if (n < 3) return null;
-  }
+  // Numbers and what they number: a list, or several side by side, as the
+  // answers at the back of a textbook are, or a contents.
+  const marked = (list: Seg<R>[], mark: RegExp) =>
+    list.length > 2 && list.every((s) => mark.test(textOf(s)));
+  const marks = own.filter((list) => marked(list, MARKER));
+  if (marks.length > 1 || (marks.length === 1 && n < 3)) return null;
+  // A column of numbers may be years, beside figures.
+  if (
+    own.slice(0, -1).every((list) => marked(list, OUTLINE)) &&
+    !own[n - 1].some((s) => NUMBER.test(textOf(s)))
+  )
+    return null;
   // Some column past the first holds short entries: an index set in
   // columns lines up as well as a table, but every column of it is words.
   const short = own.slice(1).some((list) => {
@@ -953,8 +967,9 @@ function believed<R extends Inked>(rows: Seg<R>[][]): Found<R> | null {
   }
   const words = segs.reduce((sum, s) => sum + wordCount(s), 0);
   if (words > 3.5 * segs.length) return null;
-  if (n > 3 * rows.length || segs.length < SPARSE * rows.length * n)
-    return null;
+  // A few rows could line up by chance, unless they leave little blank.
+  const full = (rows.length < 5 ? 0.8 : SPARSE) * rows.length * n;
+  if (n > 3 * rows.length || segs.length < full) return null;
   return finished(
     cellsOf(rows, columns, []),
     boxOf(segs.flatMap((s) => s.runs)),
