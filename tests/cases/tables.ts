@@ -156,6 +156,60 @@ export const tables: Case[] = [
     ],
   },
   {
+    name: "tables-grid-some-columns",
+    about:
+      "A grid that draws a line between only some of its columns still has the others.",
+    pages: [
+      (pen) => {
+        const rows = [
+          ["Site", "Q1", "Q2"],
+          ["North", "10", "20"],
+          ["South", "30", "40"],
+          ["East", "50", "60"],
+        ];
+        words(pen, { widths, rows });
+        for (let r = 0; r <= 4; r++) pen.stroke(X, above(r), X + 280, above(r));
+        for (const x of [0, 120, 280])
+          pen.stroke(X + x, above(0), X + x, above(4));
+      },
+    ],
+    blocks: [
+      table([
+        ["Site", "Q1", "Q2"],
+        ["North", "10", "20"],
+        ["South", "30", "40"],
+        ["East", "50", "60"],
+      ]),
+    ],
+  },
+  {
+    name: "tables-grid-run-across",
+    about:
+      "Words of two cells written as one run are parted at the line between them.",
+    pages: [
+      (pen) => {
+        const rows = [
+          ["Month", "Spent", "Left"],
+          ["June", "", "140"],
+          ["July", "51805 78513", ""],
+          ["August", "75415", "75354"],
+        ];
+        words(pen, { widths: [80, 34, 60], rows });
+        for (let r = 0; r <= 4; r++) pen.stroke(X, above(r), X + 174, above(r));
+        for (const x of [0, 80, 114, 174])
+          pen.stroke(X + x, above(0), X + x, above(4));
+      },
+    ],
+    blocks: [
+      table([
+        ["Month", "Spent", "Left"],
+        ["June", "", "140"],
+        ["July", "51805", "78513"],
+        ["August", "75415", "75354"],
+      ]),
+    ],
+  },
+  {
     name: "tables-side-by-side",
     about: "Two grids beside one another are two tables.",
     pages: [
@@ -212,6 +266,80 @@ export const tables: Case[] = [
     blocks: [
       `p ${Array.from({ length: 8 }, (_, i) => (i % 2 ? "kept beside the loading dock now." : "Pumps are inspected yearly, parts")).join(" ")}`,
       table(PARTS.map((row) => row.slice(0, 2))),
+    ],
+  },
+
+  {
+    name: "tables-ruled-wrapped-rows",
+    about:
+      "Every column of a row wraps, and the space between rows tells them apart: a date starts each.",
+    pages: [
+      (pen) => {
+        const rows = [
+          [
+            ["Begin the design"],
+            ["March 10"],
+            ["Report sent to", "the office"],
+          ],
+          [
+            ["Finish the design", "at the sixty mark"],
+            ["May 2"],
+            ["Drawings sent to", "the office"],
+          ],
+          [
+            ["Build the pump", "house and test it"],
+            ["July 22"],
+            ["Certificate"],
+          ],
+          [["Hand it over"], ["October 4"], ["Keys"]],
+        ];
+        pen.text(X + 4, TOP, "Milestone");
+        pen.text(X + 134, TOP, "Date");
+        pen.text(X + 224, TOP, "Deliverable");
+        rows.forEach((row, r) =>
+          row.forEach((lines, c) =>
+            pen.lines(X + 4 + [0, 130, 220][c], TOP + 20 + 36 * r, lines),
+          ),
+        );
+        for (const y of [-12, 6, 160]) pen.stroke(X, TOP + y, X + 340, TOP + y);
+      },
+    ],
+    blocks: [
+      table([
+        ["Milestone", "Date", "Deliverable"],
+        ["Begin the design", "March 10", "Report sent to the office"],
+        [
+          "Finish the design at the sixty mark",
+          "May 2",
+          "Drawings sent to the office",
+        ],
+        ["Build the pump house and test it", "July 22", "Certificate"],
+        ["Hand it over", "October 4", "Keys"],
+      ]),
+    ],
+  },
+  {
+    name: "tables-ruled-every-row",
+    about:
+      "A rule under every row: a row is what is between two, however it wraps.",
+    pages: [
+      (pen) => {
+        pen.text(X + 4, TOP, "Option");
+        pen.text(X + 124, TOP, "Description");
+        pen.text(X + 4, TOP + 20, "Speed");
+        pen.lines(X + 124, TOP + 20, prose(3));
+        pen.text(X + 4, TOP + 66, "Pressure");
+        pen.lines(X + 124, TOP + 66, prose(2, 3));
+        for (const y of [-12, 6, 52, 88])
+          pen.stroke(X, TOP + y, X + 460, TOP + y);
+      },
+    ],
+    blocks: [
+      table([
+        ["Option", "Description"],
+        ["Speed", joined(prose(3))],
+        ["Pressure", joined(prose(2, 3))],
+      ]),
     ],
   },
 

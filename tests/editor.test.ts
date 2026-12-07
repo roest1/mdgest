@@ -1666,6 +1666,106 @@ test("a deleted block is struck through on the page and restored from there, and
   expect(placedOf(line)?.deleted).toBe(false);
 });
 
+// ---- tables ---------------------------------------------------------------
+
+/** `a.pdf`: a title, a table in a grid, and a paragraph. */
+const withTable = async () =>
+  new File(
+    [
+      await buildPdf([
+        (pen) => {
+          pen.text(X, TOP, "Pump Care", { size: 16, face: "bold" });
+          const top = TOP + PARAGRAPH;
+          const rows = ["Part Stock", "Gasket 12", "Bearing 8"];
+          rows.forEach((row, r) =>
+            row
+              .split(" ")
+              .forEach((cell, c) =>
+                pen.text(X + 4 + 120 * c, top + 12 + 18 * r, cell),
+              ),
+          );
+          for (let r = 0; r <= 3; r++)
+            pen.stroke(X, top + 18 * r, X + 240, top + 18 * r);
+          for (let c = 0; c <= 2; c++)
+            pen.stroke(X + 120 * c, top, X + 120 * c, top + 54);
+          pen.lines(X, top + 100, prose(3));
+        },
+      ]),
+    ],
+    "a.pdf",
+  );
+
+test("a table is one block in both panes: picked, hidden, deleted, and brought back", async () => {
+  await workspace(await withTable());
+  mount("/edit/a");
+  const { analysis } = await ready();
+  await pagesDrawn();
+  const table = analysis.pages[0].blocks.find((b) => b.kind === "table")!;
+  expect(analysis.pages[0].blocks.map((b) => b.role)).toEqual([
+    "heading",
+    "table",
+    "para",
+  ]);
+  const id = table.id;
+  await expect.poll(() => writtenBy(id)).not.toBeNull();
+
+  // Drawn as a table, in one box that a click on any cell picks.
+  const cells = () =>
+    Array.from(writtenBy(id).querySelectorAll("th, td"), (c) => c.textContent);
+  expect(cells()).toEqual(["Part", "Stock", "Gasket", "12", "Bearing", "8"]);
+  expect(document.querySelectorAll(`.markdown [data-block="${id}"]`).length) //
+    .toBe(1);
+  await userEvent.click(writtenBy(id).querySelector("td")!);
+  expect(selectedIds()).toEqual([id]);
+  await expect.poll(() => boxOf(id).matches(".selection")).toBe(true);
+  // Its note is not in the table, whose cells stay as they were.
+  expect(writtenBy(id).querySelector(".note")?.textContent).toBe("2");
+  expect(writtenBy(id).querySelector("table .note")).toBeNull();
+  // Not text: no headings or lists are offered for it.
+  expect(page.getByRole("toolbar", { name: /format/i }).query()).toBeNull();
+
+  // The pointer is over the markdown: the page's buttons are the ones
+  // pressed, of the two.
+  const press = (action: string) => {
+    pointAt(boxOf(id));
+    document
+      .querySelector<HTMLElement>(
+        `[data-block-actions]:not([hidden]) [data-action="${action}"]`,
+      )!
+      .click();
+  };
+  // Deleted: out of the markdown, each line of it struck on the page.
+  await expect.poll(offered).toEqual(["Hide", "Delete"]);
+  press("delete");
+  await expect.poll(() => placedOf(id)?.deleted).toBe(true);
+  expect(writtenBy(id)).toBeNull();
+  expect(boxOf(id).querySelectorAll(".strike")).toHaveLength(6);
+  await undoButton().click();
+  await expect.poll(() => placedOf(id)?.deleted).toBe(false);
+  await expect.poll(() => writtenBy(id) && cells().length).toBe(6);
+
+  // Hidden: in the source, a comment a row, and in the rendered view not.
+  press("hide");
+  await expect.poll(() => placedOf(id)?.hidden).toBe(true);
+  await expect.poll(() => writtenBy(id)).toBeNull();
+  expect(boxOf(id).matches(".hidden-block")).toBe(true);
+  await undoButton().click();
+  await expect.poll(() => writtenBy(id) && cells().length).toBe(6);
+});
+
+test("a table wider than the pane scrolls on its own, and not the pane", async () => {
+  await workspace(await withTable());
+  mount("/edit/a");
+  const { analysis } = await ready();
+  const { id } = analysis.pages[0].blocks.find((b) => b.kind === "table")!;
+  await expect.poll(() => writtenBy(id)).not.toBeNull();
+  const wide = writtenBy(id).querySelector<HTMLElement>(".wide")!;
+  wide.querySelector("td")!.textContent = "x".repeat(600);
+  expect(wide.scrollWidth).toBeGreaterThan(wide.clientWidth);
+  const article = wide.closest<HTMLElement>(".markdown")!;
+  expect(article.scrollWidth).toBeLessThanOrEqual(article.clientWidth);
+});
+
 // ---- undo, redo, revert ---------------------------------------------------
 
 const undoButton = () => page.getByRole("button", { name: "Undo (Ctrl+Z)" });

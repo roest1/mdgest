@@ -22,7 +22,7 @@ import {
   type Choice,
   type Furniture,
 } from "./furniture";
-import { anchors, linked } from "./links";
+import { anchors, linked, linkId, spansIn } from "./links";
 
 /** A block as it was written: which page, its number on that page (the
  *  note on its box), and the source lines it became, 1-based: one, `from`
@@ -236,23 +236,27 @@ function escapeCell(text: string, whole: string, plain: boolean): string {
     .replace(/[[\]]/g, (c) => (bracket ? `\\${c}` : c));
 }
 
+/** A piece of a cell, and where it links as the markdown writes it. */
+type Cell = Span & { target?: string };
+
 /** A cell as markdown: each piece styled and linked as it is printed. The
  *  space around a piece goes outside its marks, which would not read as
  *  marks with it inside. A heading's cells are drawn bold, so being bold
  *  says nothing there. */
-function cellText(cell: Span[], heading: boolean): string {
+function cellText(cell: Cell[], heading: boolean): string {
   const marked = cell.map((span) => ({
     ...span,
     bold: span.bold && !heading,
   }));
-  const plain = !marked.some((s) => s.bold || s.italic || s.href);
+  const plain = !marked.some((s) => s.bold || s.italic || s.target);
   const whole = cell.map((s) => s.text).join("");
   return marked
-    .map(({ text, bold, italic, href }) => {
+    .map(({ text, bold, italic, target }) => {
       const [, before, words, after] = /^(\s*)([\s\S]*?)(\s*)$/.exec(text)!;
       if (!words) return before;
       let said = escapeCell(words, whole, plain);
-      if (href) said = `[${said}](${linkTarget(href).replaceAll("|", "%7C")})`;
+      if (target)
+        said = `[${said}](${linkTarget(target).replaceAll("|", "%7C")})`;
       if (bold) said = `**${said}**`;
       if (italic) said = `*${said}*`;
       return before + said + after;
@@ -262,11 +266,29 @@ function cellText(cell: Span[], heading: boolean): string {
 }
 
 /** A table's lines: its first row, the line that says it is a heading and
- *  how each column is set, and the rest. */
-function tableLines({ rows, align }: Table): string[] {
+ *  how each column is set, and the rest. `goes` is the heading id each piece
+ *  that links within the document goes to, by its place among them all. */
+function tableLines(
+  { rows, align }: Table,
+  goes?: (string | null | undefined)[],
+): string[] {
+  let i = 0;
   const line = (cells: string[]) => `| ${cells.join(" | ")} |`;
   const written = rows.map((row, r) =>
-    line(row.map((cell) => cellText(cell, r === 0))),
+    line(
+      row.map((cell) =>
+        cellText(
+          cell.map((span) => {
+            const to = goes?.[i++];
+            return {
+              ...span,
+              target: span.href ?? (to ? `#${to}` : undefined),
+            };
+          }),
+          r === 0,
+        ),
+      ),
+    ),
   );
   const under = align.map((a) =>
     a === "right" ? "--:" : a === "center" ? ":-:" : "---",
@@ -304,6 +326,9 @@ interface Writing {
    *  in a document with no such links. */
   ids: (string | undefined)[] | null;
   goes: (string | null | undefined)[] | null;
+  /** The same of each piece of the page's tables' cells, table after
+   *  table. */
+  cells: (string | null | undefined)[] | null;
 }
 
 /** One page as written: its lines, and its blocks placed where it was put
@@ -328,6 +353,7 @@ function sameWriting(a: Writing, b: Writing): boolean {
   if (!sameList(a.numbers, b.numbers) || !sameList(a.lines, b.lines))
     return false;
   if (!sameList(a.ids, b.ids) || !sameList(a.goes, b.goes)) return false;
+  if (!sameList(a.cells, b.cells)) return false;
   for (let i = 0; i < a.edits.length; i++)
     if (!sameEdit(a.edits[i], b.edits[i])) return false;
   return true;
@@ -391,12 +417,18 @@ function writePage(page: Page, w: Writing, base: number): Written {
       ? `![page ${page.n} figure ${block.picture + 1}](${linkTarget(w.assets + pic.path)})`
       : null;
   };
+  /** How many pieces of cells the tables so far had. */
+  let cells = 0;
   page.blocks.forEach((raw, i) => {
     const block = shape(raw, w.edits[i]);
     // A block with no words -- blank text, or a picture that was not
     // kept -- is written nowhere, shown, hidden or deleted alike, and is
     // in neither map.
-    const table = block.table ? tableLines(block.table) : null;
+    const spans = block.table ? spansIn(raw).length : 0;
+    const table = block.table
+      ? tableLines(block.table, w.cells?.slice(cells, cells + spans))
+      : null;
+    cells += spans;
     const words = table
       ? table[0]
       : block.kind === "image"
@@ -658,6 +690,11 @@ export function emit(
       lines: repeated.size ? page.blocks.map((b) => lineChoice(b.id)) : null,
       ids: found ? page.blocks.map((b) => found.ids.get(b.id)) : null,
       goes: found ? page.blocks.map((b) => found.goes.get(b.id)) : null,
+      cells: found
+        ? page.blocks.flatMap((b) =>
+            spansIn(b).map((_, j) => found.goes.get(linkId(b, j))),
+          )
+        : null,
     };
     const at = lines.length;
     let was = written.get(page);
