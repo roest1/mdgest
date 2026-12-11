@@ -1,0 +1,9 @@
+{
+  "name": "mdgest-bench-kordoc",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@hyzyla/pdfium": "2.1.0",
+    "kordoc": "4.25.52"
+  }
+}

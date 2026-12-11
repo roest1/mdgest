@@ -15,7 +15,16 @@ on:
       tool:
         description: The converter to score
         type: choice
-        options: [mdgest, pymupdf4llm, markitdown, docling, pdftotext]
+        options:
+          [
+            mdgest,
+            pymupdf4llm,
+            markitdown,
+            docling,
+            edgeparse,
+            kordoc,
+            pdftotext,
+          ]
         default: mdgest
 
 permissions:
