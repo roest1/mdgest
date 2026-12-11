@@ -192,7 +192,17 @@ function arriveAt(
 }
 
 /** The elements a block can be written as. */
-const BLOCKS = ["p", "h1", "h2", "h3", "h4", "h5", "h6", "li"] as const;
+const BLOCKS = [
+  "p",
+  "h1",
+  "h2",
+  "h3",
+  "h4",
+  "h5",
+  "h6",
+  "li",
+  "table",
+] as const;
 
 /** What a page of the markdown has selected: the ids, and the blocks the
  *  numbers on their notes are read off. Handed down through the page's
@@ -241,13 +251,17 @@ const MARKED: Components = Object.fromEntries(
       const lit = useContext(Lit);
       const within = useContext(Within);
       const at = id !== undefined && id !== within && lit.ids.has(id);
+      // A table is marked on a box around it: a note has no place inside
+      // one, and one wider than the pane scrolls within the box.
+      const boxed = tag === "table";
       const element = createElement(
-        tag,
+        boxed ? "div" : tag,
         {
           ...props,
           className:
-            [className, at ? "selection" : ""].filter(Boolean).join(" ") ||
-            undefined,
+            [className, boxed ? "boxed-table" : "", at ? "selection" : ""]
+              .filter(Boolean)
+              .join(" ") || undefined,
           "data-block": id,
         },
         at ? (
@@ -255,7 +269,13 @@ const MARKED: Components = Object.fromEntries(
             {lit.blocks[id]?.n}
           </span>
         ) : null,
-        children,
+        boxed ? (
+          <div className="wide">
+            <table>{children}</table>
+          </div>
+        ) : (
+          children
+        ),
       );
       return tag === "li" && id !== undefined ? (
         <Within.Provider value={id}>{element}</Within.Provider>

@@ -102,7 +102,7 @@ export const PageBlocks = memo(function PageBlocks({
             {written?.hidden && <span className="veil" />}
             {deleted && block.kind === "image" && <span className="cross" />}
             {deleted &&
-              block.kind === "text" &&
+              block.kind !== "image" &&
               block.lines.map((i) => {
                 const line = lines[i];
                 if (!line) return null;

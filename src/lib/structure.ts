@@ -24,10 +24,19 @@ import {
   type Line,
   type Page,
   type Role,
+  type Table,
 } from "./analysis";
 
-/** What `read.ts` hands over: a page before its blocks are made. */
-export type ReadPage = Omit<Page, "blocks">;
+/** A table as `read.ts` finds it: where it is, and which of the page's
+ *  lines are its. */
+export interface ReadTable extends Table {
+  box: Box;
+  lines: number[];
+}
+
+/** What `read.ts` hands over: a page before its blocks are made. A page
+ *  with no tables may leave them out. */
+export type ReadPage = Omit<Page, "blocks"> & { tables?: ReadTable[] };
 
 // ---- thresholds -------------------------------------------------------------
 
@@ -435,6 +444,14 @@ function groupLines(
   let prevHeading = false;
   let prevMarker: Role | "" = "";
   for (const idx of order) {
+    // A table, which is numbered past the lines, is a block to itself.
+    if (idx >= lines.length) {
+      groups.push([idx]);
+      prev = null;
+      prevHeading = false;
+      prevMarker = "";
+      continue;
+    }
     const line = lines[idx];
     const heading = isHeading(line, body, boldMatters);
     const { role } = markerOf(line.text);
@@ -487,6 +504,33 @@ function groupLines(
   return groups;
 }
 
+/** Table `i` of `page` as a block. */
+function tableBlock(page: ReadPage, table: ReadTable, i: number): Block {
+  const { box, lines, rows, align } = table;
+  const words = rows.flat().flatMap((cell) => {
+    const text = cell.map((span) => span.text).join("");
+    return text ? [text] : [];
+  });
+  return {
+    id: `p${page.n}t${i}`,
+    kind: "table",
+    page: page.n,
+    box,
+    lines,
+    text: words.join(" "),
+    role: "table",
+    level: 0,
+    depth: 0,
+    bold: false,
+    italic: false,
+    marker: "",
+    size: page.lines[lines[0]]?.size ?? 0,
+    font: page.lines[lines[0]]?.font ?? "",
+    picture: -1,
+    table: { rows, align },
+  };
+}
+
 /** Where a picture goes among the text: before the text nearest to it --
  *  its label to the right on the same row, or its caption below it -- else
  *  at the end of the page. */
@@ -494,7 +538,7 @@ function placePicture(ordered: Block[], img: Block): number {
   let bestPos = ordered.length;
   let bestDist = Infinity;
   ordered.forEach((tb, i) => {
-    if (tb.kind !== "text") return;
+    if (tb.kind === "image") return;
     let dist: number | null = null;
     if (
       overlapY(tb.box, img.box) > 0 &&
@@ -530,14 +574,25 @@ export function structure(pages: ReadPage[]): Analysis {
     const unit = page.lines.length
       ? medianHeight(page.lines.map((l) => l.box))
       : 10;
-    const leaves = readingOrder(
-      page.lines.map((l, i): Item => [i, l.box]),
-      unit,
+    // A table takes its place in the order whole, as one box: its number
+    // there is past the lines'.
+    const tables = page.tables ?? [];
+    const tabled = new Set(tables.flatMap((t) => t.lines));
+    const items = page.lines.flatMap((l, i): Item[] =>
+      tabled.has(i) ? [] : [[i, l.box]],
     );
-    const order = leaves.flat();
+    tables.forEach((t, i) => items.push([page.lines.length + i, t.box]));
+    const order = readingOrder(items, unit).flat();
     const groups = groupLines(page.lines, order, body, boldMatters);
     const blocks: Block[] = [];
-    groups.forEach((group, gi) => {
+    let gi = -1;
+    groups.forEach((group) => {
+      const ti = group[0] - page.lines.length;
+      if (ti >= 0) {
+        blocks.push(tableBlock(page, tables[ti], ti));
+        return;
+      }
+      gi += 1;
       const lines = group.map((i) => page.lines[i]);
       const first = lines[0];
       const box = lines.slice(1).reduce((b, l) => union(b, l.box), first.box);
@@ -620,7 +675,7 @@ export function structure(pages: ReadPage[]): Analysis {
 
   const out: Page[] = pages.map((page, pi) => {
     const blocks = perPage[pi];
-    const textBlocks = blocks.filter((b) => b.kind === "text");
+    const textBlocks = blocks.filter((b) => b.kind !== "image");
 
     // List nesting by marker indent, judged within one column of the page:
     // a column is a run of non-heading blocks whose horizontal extents chain.
@@ -628,7 +683,7 @@ export function structure(pages: ReadPage[]): Analysis {
     let col = -1;
     let extent: [number, number] | null = null;
     for (const b of textBlocks) {
-      if (b.role === "heading") continue;
+      if (b.role === "heading" || b.role === "table") continue;
       const right = b.box.x + b.box.w;
       if (
         extent === null ||
@@ -656,7 +711,8 @@ export function structure(pages: ReadPage[]): Analysis {
     let item: Block | null = null;
     for (const b of textBlocks) {
       const indents = indentsByCol.get(colOf.get(b.id) ?? -1) ?? [];
-      if (b.role === "heading") {
+      if (b.role === "table") item = null;
+      else if (b.role === "heading") {
         b.level =
           levelOf.get(Math.round(b.size * 10) / 10) ?? (sizes.length || 1);
         item = null;
@@ -692,7 +748,8 @@ export function structure(pages: ReadPage[]): Analysis {
       if (img.kind === "image")
         ordered.splice(placePicture(ordered, img), 0, img);
     }
-    return { ...page, blocks: ordered };
+    const { tables: _, ...rest } = page;
+    return { ...rest, blocks: ordered };
   });
 
   return {

@@ -14,6 +14,7 @@ import {
   PDFString,
   StandardFontEmbedder,
   StandardFonts,
+  grayscale,
   type PDFFont,
 } from "pdf-lib";
 import { solidPng } from "./png";
@@ -71,6 +72,9 @@ type Op =
       h: number;
       to: Place;
     }
+  /** A filled box: a line drawn as one, or the shade behind a cell. */
+  | { kind: "fill"; x: number; y: number; w: number; h: number; shade: number }
+  | { kind: "stroke"; x: number; y: number; to: [number, number] }
   | { kind: "undecodable"; x: number; y: number; w: number; h: number }
   | {
       kind: "inline";
@@ -188,6 +192,16 @@ export class Pen {
     this.ops.push({ kind: "inline", x, y, w, h, px, mask, shade });
   }
 
+  /** A hairline from (`x`, `y`) to (`x1`, `y1`). */
+  stroke(x: number, y: number, x1: number, y1: number): void {
+    this.ops.push({ kind: "stroke", x, y, to: [x1, y1] });
+  }
+
+  /** A box filled gray at (`x`, `y`), top-left: `shade` 0 is black. */
+  fill(x: number, y: number, w: number, h: number, shade = 0): void {
+    this.ops.push({ kind: "fill", x, y, w, h, shade });
+  }
+
   /** A link annotation over the box at (`x`, `y`), top-left. */
   link(x: number, y: number, w: number, h: number, url: string): void {
     this.ops.push({ kind: "link", x, y, w, h, url });
@@ -280,6 +294,20 @@ export async function buildPdf(
           y: PAGE_H - op.y - op.h,
           width: op.w,
           height: op.h,
+        });
+      } else if (op.kind === "fill") {
+        page.drawRectangle({
+          x: op.x,
+          y: PAGE_H - op.y - op.h,
+          width: op.w,
+          height: op.h,
+          color: grayscale(op.shade),
+        });
+      } else if (op.kind === "stroke") {
+        page.drawLine({
+          start: { x: op.x, y: PAGE_H - op.y },
+          end: { x: op.to[0], y: PAGE_H - op.to[1] },
+          thickness: 0.5,
         });
       } else if (op.kind === "inline") {
         inline += inlineImage(op);
