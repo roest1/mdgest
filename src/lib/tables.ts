@@ -661,6 +661,7 @@ function cellsOf<R extends Inked>(
       : [];
     return over.length ? over : within(seg.box, columns);
   };
+  const heads = ruledHead ? 0 : headLines(rows, columns);
   const goesOn = wrapped(
     rows,
     columns,
@@ -669,8 +670,8 @@ function cellsOf<R extends Inked>(
   );
   const out: R[][][][] = [];
   let last: Seg<R>[] | null = null;
-  for (const row of rows) {
-    const head = part(row) === first && ruledHead;
+  for (const [r, row] of rows.entries()) {
+    const head = (part(row) === first && ruledHead) || r < heads;
     const placed = row.map((seg) =>
       head ? headed(seg) : within(seg.box, columns),
     );
@@ -705,6 +706,108 @@ function cellsOf<R extends Inked>(
     last = row;
   }
   return out;
+}
+
+/** How many lines a heading with no rule under it is, where it is more than
+ *  one: the lines before the first with figures in most of the columns that
+ *  hold them. */
+function headLines<R extends Inked>(rows: Seg<R>[][], columns: Span[]): number {
+  const figure = (seg: Seg<R>) => NUMBER.test(textOf(seg));
+  const at = (c: number) =>
+    rows.flat().filter((seg) => nearest(seg.box, columns) === c);
+  const numeric = columns.flatMap((_, c) => {
+    const own = at(c);
+    return own.length > 2 && own.filter(figure).length >= 0.6 * own.length
+      ? [c]
+      : [];
+  });
+  if (!numeric.length) return 0;
+  const first = rows.findIndex(
+    (row) =>
+      row.filter(
+        (seg) => figure(seg) && numeric.includes(nearest(seg.box, columns)),
+      ).length >=
+      0.5 * numeric.length,
+  );
+  return first >= 2 && first <= 4 && first < 0.5 * rows.length ? first : 0;
+}
+
+/** The heading of `table`, where it is set above the lines drawn around the
+ *  rest, or found apart from them: the lines just above, with something over
+ *  each of several columns. Null where there is none, or the table starts
+ *  with one. */
+function headingOf<R extends Inked>(
+  table: Found<R>,
+  rest: R[],
+  lay: Lay<R>,
+): R[][][] | null {
+  const n = table.rows[0].length;
+  const texts = (row: R[][][]) =>
+    row.map((cell) =>
+      cell
+        .flat()
+        .map((run) => run.text)
+        .join(" "),
+    );
+  if (
+    !texts(table.rows[0])
+      .slice(1)
+      .some((t) => NUMBER.test(t))
+  )
+    return null;
+  const columns = table.rows[0].map((_, c): Span | null => {
+    const boxes = table.rows
+      .filter(
+        (row) =>
+          row[c].length &&
+          row[c][0] !== row[c - 1]?.[0] &&
+          row[c][0] !== row[c + 1]?.[0],
+      )
+      .flatMap((row) => row[c].map(boxOf));
+    return boxes.length
+      ? [Math.min(...boxes.map((b) => b.x)), Math.max(...boxes.map(right))]
+      : null;
+  });
+  if (columns.some((c) => !c)) return null;
+  const spans = columns as Span[];
+  const unit = median(table.rows.flat(3).map((run) => run.box.h));
+  const near = rest.filter(
+    ({ box }) =>
+      midX(box) > table.box.x - unit &&
+      midX(box) < right(table.box) + unit &&
+      midY(box) < table.box.y + unit / 2 &&
+      table.box.y - bottom(box) < 6 * unit,
+  );
+  const bands = near.length
+    ? segsOf(lay(near)).sort((p, q) => q[0].box.y - p[0].box.y)
+    : [];
+  const heading = spans.map((): R[][] => []);
+  let top = table.box.y;
+  let lines = 0;
+  for (const band of bands) {
+    if (lines === 3) break;
+    const low = Math.max(...band.map((seg) => bottom(seg.box)));
+    const at = band.map((seg) => nearest(seg.box, spans));
+    const own =
+      top - low < 1.5 * unit &&
+      new Set(at).size === band.length &&
+      band.length >= (lines ? 1 : Math.max(2, 0.5 * n)) &&
+      !CAPTION.test(textOf(band[0])) &&
+      band.every(
+        (seg, i) =>
+          wordCount(seg) <= 5 &&
+          right(seg.box) > spans[at[i]][0] - unit &&
+          seg.box.x < spans[at[i]][1] + unit &&
+          (!spans[at[i] + 1] || right(seg.box) < spans[at[i] + 1][0] + unit),
+      ) &&
+      band.filter((seg) => NUMBER.test(textOf(seg))).length <=
+        0.3 * band.length;
+    if (!own) break;
+    band.forEach((seg, i) => heading[at[i]].unshift(seg.runs));
+    top = Math.min(...band.map((seg) => seg.box.y));
+    lines += 1;
+  }
+  return lines ? heading : null;
 }
 
 /** The lines of `rows` that go on from the one above, its cells wrapped: the
@@ -1186,5 +1289,13 @@ export function findTables<R extends Inked>(
   }
   take(ruled(merged(drawn.across.filter((r) => !r.edge)), rest, lay));
   take(unruled(rest, lay));
+  for (const table of tables) {
+    const heading = headingOf(table, rest, lay);
+    if (!heading) continue;
+    const held = new Set(heading.flat(2));
+    rest = rest.filter((run) => !held.has(run));
+    table.rows.unshift(heading);
+    table.box = union(table.box, boxOf([...held]));
+  }
   return { tables, rest: [...rest, ...turned] };
 }
