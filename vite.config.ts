@@ -1,8 +1,8 @@
-import react from "@vitejs/plugin-react";
-import { defineConfig, type Plugin } from "vite";
 import { readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import tailwindcss from "@tailwindcss/vite";
+import react from "@vitejs/plugin-react";
+import { defineConfig, type Plugin } from "vite";
 
 /** pdf.js fetches its character maps, the standard fourteen fonts and the
  *  no-wasm fallback decoders as files rather than bundling them. This copies

@@ -21,8 +21,8 @@ import { existsSync } from "node:fs";
 import {
   copyFile,
   mkdir,
-  readFile,
   readdir,
+  readFile,
   rm,
   symlink,
   writeFile,
@@ -30,10 +30,10 @@ import {
 import { dirname, join } from "node:path";
 import type { Input, Scored } from "../adapter.ts";
 import { envDir, scorerDir, workDir } from "../cache.ts";
+import { stem } from "../job.ts";
 import type { Benchmark } from "../manifest.ts";
 import { python, pythonBeside } from "../python.ts";
 import type { Quote } from "../split.ts";
-import { stem } from "../job.ts";
 
 const PROJECT = "readoc";
 const SUBSETS = ["arxiv", "github"];

@@ -7,13 +7,13 @@
  * list by construction. A person's edits are laid over each block first
  * (`shape`), and the result is written the same way. */
 
-import { LIST_ROLES, type Analysis, type Block, type Page } from "./analysis";
-import { shape, type BlockEdit, type Edits } from "./edits";
+import { type Analysis, type Block, LIST_ROLES, type Page } from "./analysis";
+import { type BlockEdit, type Edits, shape } from "./edits";
 import {
-  pageNumberIds,
-  repeatedKeys,
   type Choice,
   type Furniture,
+  pageNumberIds,
+  repeatedKeys,
 } from "./furniture";
 import { anchors, linked } from "./links";
 

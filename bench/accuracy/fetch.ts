@@ -16,7 +16,7 @@ import { existsSync } from "node:fs";
 import { mkdir, open, readFile, rename, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { dataDir } from "./cache.ts";
-import { revisionOf, type Benchmark } from "./manifest.ts";
+import { type Benchmark, revisionOf } from "./manifest.ts";
 
 const HUB = "https://huggingface.co";
 /** Downloads at once: enough to be quick, few enough to stay polite. */

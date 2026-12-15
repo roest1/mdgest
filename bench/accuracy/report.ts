@@ -21,10 +21,10 @@ import type { Verdict } from "./adapter.ts";
 import { keptDir } from "./cache.ts";
 import { fetchData } from "./fetch.ts";
 import * as frBench from "./fr-bench/adapter.ts";
-import { stem, type Drawn } from "./job.ts";
+import { type Drawn, stem } from "./job.ts";
 import { benchmark } from "./manifest.ts";
 import * as olmocr from "./olmocr/adapter.ts";
-import { tree, type KeptRun } from "./results.ts";
+import { type KeptRun, tree } from "./results.ts";
 import { drawn, hashOf } from "./tools.ts";
 
 /** The benchmarks made of tests, which are the ones with verdicts. */

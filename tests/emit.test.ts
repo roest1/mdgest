@@ -2,32 +2,32 @@
  *  panes beside the markdown. What the markdown says is the reader cases'
  *  to check (`reader.test.ts`); this checks the map from blocks to it. */
 
-import { expect, test } from "vitest";
+import type { ElementContent, RootContent } from "hast";
 import {
   ANALYSIS_FORMAT,
-  READER,
   type Analysis,
   type Block,
   type Page,
+  READER,
   type Role,
 } from "src/lib/analysis";
 import {
   apply,
+  type BlockEdit,
   blankEdits,
+  type Change,
+  type Edits,
   redo,
   revertToOriginal,
   setFurniture,
   setLine,
   undo,
-  type BlockEdit,
-  type Change,
-  type Edits,
 } from "src/lib/edits";
-import type { ElementContent, RootContent } from "hast";
 import { emit } from "src/lib/emit";
+import { repeatedLines } from "src/lib/furniture";
 import { toHast } from "src/lib/hast";
 import { measure } from "src/lib/measure";
-import { repeatedLines } from "src/lib/furniture";
+import { expect, test } from "vitest";
 
 function block(
   id: string,

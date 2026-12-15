@@ -9,7 +9,6 @@
  * to the tree the page's thread parses, pages wanted first parsed first. */
 
 import { defaultUrlTransform } from "react-markdown";
-import { afterEach, expect, test, vi } from "vitest";
 import { safeUrl, toHast } from "src/lib/hast";
 import {
   type ParseAsk,
@@ -19,6 +18,7 @@ import {
   releaseParsed,
   treeOf,
 } from "src/lib/parse";
+import { afterEach, expect, test, vi } from "vitest";
 
 afterEach(() => releaseAllParsed());
 

@@ -2,17 +2,17 @@
  *  which buttons are lit, and the edit each press makes, read back through
  *  `emit`. */
 
-import { describe, expect, test } from "vitest";
 import {
   ANALYSIS_FORMAT,
-  READER,
   type Analysis,
   type Block,
+  READER,
   type Role,
 } from "src/lib/analysis";
-import { blankEdits, undo, type Edits } from "src/lib/edits";
+import { blankEdits, type Edits, undo } from "src/lib/edits";
 import { emit } from "src/lib/emit";
-import { formatFor, restyle, type Press } from "src/lib/formatting";
+import { formatFor, type Press, restyle } from "src/lib/formatting";
+import { describe, expect, test } from "vitest";
 
 function block(id: string, role: Role = "para"): Block {
   return {

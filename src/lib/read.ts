@@ -13,18 +13,18 @@ import {
   AnnotationMode,
   ImageKind,
   OPS,
-  Util,
   type PDFDocumentProxy,
   type PDFPageProxy,
+  Util,
 } from "pdfjs-dist";
 import {
-  overlapX,
-  overlapY,
-  union,
   type Box,
   type Destination,
   type Line,
+  overlapX,
+  overlapY,
   type Picture,
+  union,
 } from "./analysis";
 import { resolve } from "./pdf";
 import type { Figure } from "./protocol";

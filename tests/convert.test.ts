@@ -12,9 +12,7 @@
  * budget on the order of the test's own, not a guess at how long the work
  * takes, and short of the test's so that what did not come is named. */
 
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import type * as Opfs from "src/lib/opfs";
-import { READER, type Analysis } from "src/lib/analysis";
+import { type Analysis, READER } from "src/lib/analysis";
 import {
   CANCELED,
   convert,
@@ -27,11 +25,13 @@ import { commitEdits, saved } from "src/lib/editing";
 import { blankEdits, type Edits } from "src/lib/edits";
 import { emit } from "src/lib/emit";
 import { engine } from "src/lib/engine";
+import type * as Opfs from "src/lib/opfs";
 import { openPdf, type PDFPageProxy } from "src/lib/pdf";
-import { useEditor, type Reading } from "src/lib/store";
+import { type Reading, useEditor } from "src/lib/store";
 import { assetsPrefix, cacheDir, markdownPath } from "src/lib/workspace";
-import { buildPdf } from "./fixtures/pdf";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { prose, TOP, X } from "./cases/text";
+import { buildPdf } from "./fixtures/pdf";
 import { Client } from "./harness";
 
 /** Writes beside the engine, into the same OPFS, the way another tab would. */

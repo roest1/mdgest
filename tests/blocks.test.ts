@@ -5,18 +5,18 @@
 
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, test } from "vitest";
 import { drawnBox, pageTops, swept } from "src/components/editor/blocks";
 import { GAP, layout, PAD } from "src/components/editor/column";
 import { PageBlocks } from "src/components/editor/PageBlocks";
 import {
   ANALYSIS_FORMAT,
-  READER,
   type Analysis,
   type Block,
+  READER,
 } from "src/lib/analysis";
 import { blankEdits } from "src/lib/edits";
 import { emit } from "src/lib/emit";
+import { describe, expect, test } from "vitest";
 
 /** A text block at height `y` of page 1. */
 function block(id: string, text: string, y: number): Block {

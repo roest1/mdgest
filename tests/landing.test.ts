@@ -14,15 +14,15 @@
  * drained through the engine's own calls. The worker outlives a mount, so
  * `revisit` is a second visit to the landing, not a second engine. */
 
-import { afterEach, expect, test, vi } from "vitest";
-import { page, userEvent } from "vitest/browser";
-import { createRoot, type Root } from "react-dom/client";
 import { createElement } from "react";
-import { RouterProvider, createMemoryRouter } from "react-router";
-import type * as Opfs from "src/lib/opfs";
+import { createRoot, type Root } from "react-dom/client";
+import { createMemoryRouter, RouterProvider } from "react-router";
 import { engine } from "src/lib/engine";
+import type * as Opfs from "src/lib/opfs";
 import { MANIFEST as MANIFEST_NAME } from "src/lib/workspace";
 import Landing from "src/routes/Landing";
+import { afterEach, expect, test, vi } from "vitest";
+import { page, userEvent } from "vitest/browser";
 // The app's own styles: which element a drag at a point lands on.
 import "src/index.css";
 import { Client } from "./harness";

@@ -2,32 +2,32 @@
  *  for each, how the numbering moves, and that each comes back from the
  *  file as it went in. */
 
-import { describe, expect, test } from "vitest";
 import {
   ANALYSIS_FORMAT,
-  READER,
   type Analysis,
   type Block,
+  READER,
   type Role,
 } from "src/lib/analysis";
 import {
+  addInsert,
   apply,
+  type BlockEdit,
   blankEdits,
   checkEdits,
   EDITS_VERSION,
+  type Edits,
   join,
   parseEdits,
   redo,
   revertToOriginal,
   setCuts,
   setFurniture,
-  addInsert,
   undo,
   unjoin,
-  type BlockEdit,
-  type Edits,
 } from "src/lib/edits";
 import { emit } from "src/lib/emit";
+import { describe, expect, test } from "vitest";
 
 /** A text block on page 1: `id` is its position, the rest the reader's call. */
 function block(

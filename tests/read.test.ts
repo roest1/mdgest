@@ -8,9 +8,9 @@
  * a stand-in page. */
 
 import { OPS } from "pdfjs-dist";
-import { expect, test, vi } from "vitest";
 import { openPdf, type PDFPageProxy } from "src/lib/pdf";
 import { readPage } from "src/lib/read";
+import { expect, test, vi } from "vitest";
 import { buildPdf } from "./fixtures/pdf";
 
 const H = 792;

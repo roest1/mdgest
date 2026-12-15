@@ -3,17 +3,17 @@
  *  that what it reads of the markdown is the rendered text. That every
  *  reader case carries all its words is `reader.test.ts`'s to check. */
 
-import { expect, test } from "vitest";
 import {
   ANALYSIS_FORMAT,
-  READER,
   type Analysis,
   type Block,
+  READER,
   type Role,
 } from "src/lib/analysis";
-import { blankEdits, type BlockEdit, type Edits } from "src/lib/edits";
+import { type BlockEdit, blankEdits, type Edits } from "src/lib/edits";
 import { emit } from "src/lib/emit";
 import { fidelity } from "src/lib/fidelity";
+import { expect, test } from "vitest";
 
 function block(
   id: string,

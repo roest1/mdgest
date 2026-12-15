@@ -1,4 +1,4 @@
-import { memo, type CSSProperties, type MouseEvent } from "react";
+import { type CSSProperties, type MouseEvent, memo } from "react";
 import type { Block, Line } from "src/lib/analysis";
 import type { Placed } from "src/lib/emit";
 import type { Boxes } from "src/lib/store";

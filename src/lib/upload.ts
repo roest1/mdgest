@@ -6,7 +6,7 @@
  * is not in unzip.ts, whose import would drag the inflater into the page.
  */
 
-import { MANIFEST, MARKDOWN, SOURCES, basename } from "./workspace";
+import { basename, MANIFEST, MARKDOWN, SOURCES } from "./workspace";
 
 /** The file-type policy, in one place: what an upload may hold. Everything
  *  that walks a drop, opens an archive or stages a batch asks these, so a

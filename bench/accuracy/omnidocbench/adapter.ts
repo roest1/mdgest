@@ -24,10 +24,10 @@ import { copyFile, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { basename, join } from "node:path";
 import type { Input, Scored } from "../adapter.ts";
 import { workDir } from "../cache.ts";
+import { stem } from "../job.ts";
 import type { Benchmark } from "../manifest.ts";
 import { pythonBeside, scorerOf } from "../python.ts";
-import { stretches, type Quote } from "../split.ts";
-import { stem } from "../job.ts";
+import { type Quote, stretches } from "../split.ts";
 
 const PROJECT = "omnidocbench";
 

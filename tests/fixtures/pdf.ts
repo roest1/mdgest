@@ -9,12 +9,12 @@
 import {
   PDFArray,
   PDFDocument,
+  type PDFFont,
   PDFName,
   PDFNull,
   PDFString,
   StandardFontEmbedder,
   StandardFonts,
-  type PDFFont,
 } from "pdf-lib";
 import { solidPng } from "./png";
 
@@ -22,7 +22,12 @@ export const PAGE_W = 612;
 export const PAGE_H = 792;
 
 export type Face =
-  "regular" | "bold" | "italic" | "boldItalic" | "symbol" | "dingbats";
+  | "regular"
+  | "bold"
+  | "italic"
+  | "boldItalic"
+  | "symbol"
+  | "dingbats";
 
 const FONTS: Record<Face, StandardFonts> = {
   regular: StandardFonts.Helvetica,

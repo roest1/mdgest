@@ -1,11 +1,11 @@
 import {
+  type RefCallback,
+  type RefObject,
   useCallback,
   useEffect,
   useLayoutEffect,
   useRef,
   useState,
-  type RefCallback,
-  type RefObject,
 } from "react";
 import { flushSync } from "react-dom";
 

@@ -14,20 +14,20 @@
  */
 
 import {
+  assetsDir,
+  byCodeUnit,
   CACHE,
+  cacheDir,
+  isDocId,
   MANIFEST,
   MARKDOWN,
+  type Manifest,
+  markdownPath,
   SOURCES,
+  sourcePath,
   TEMP,
   WORKSPACE_ID,
   WORKSPACES,
-  assetsDir,
-  byCodeUnit,
-  cacheDir,
-  isDocId,
-  markdownPath,
-  sourcePath,
-  type Manifest,
 } from "./workspace";
 
 /** TypeScript's DOM lib omits the synchronous handle, and is right to: it does
@@ -447,9 +447,9 @@ export async function writeManifest(manifest: Manifest): Promise<void> {
  *  a browser at a time, so continuing from another means this one goes --
  *  which is why the landing confirms before calling it. */
 export async function clearWorkspace(): Promise<void> {
-  const all = await (
-    await root()
-  ).getDirectoryHandle(WORKSPACES, { create: true });
+  const all = await (await root()).getDirectoryHandle(WORKSPACES, {
+    create: true,
+  });
   await all
     .removeEntry(WORKSPACE_ID, { recursive: true })
     .catch((cause: unknown) => {

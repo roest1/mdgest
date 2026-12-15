@@ -8,18 +8,18 @@
  */
 
 import * as opfs from "./opfs";
-import * as stage from "./stage";
-import { messageOf } from "./words";
 import {
-  READY,
   type Call,
   type Failure,
   type Method,
   type Params,
+  READY,
   type Reply,
   type Result,
   type Startup,
 } from "./protocol";
+import * as stage from "./stage";
+import { messageOf } from "./words";
 
 /** The worker global, declared narrowly. `DedicatedWorkerGlobalScope` lives in
  *  the `WebWorker` lib, which cannot be added alongside `DOM` for the whole

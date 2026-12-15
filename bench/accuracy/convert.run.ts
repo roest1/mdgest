@@ -18,15 +18,15 @@
  *  its tests. Its text layer is taken all the same, from the PDF opened
  *  again: what a PDF carries is not the reader's to lose. */
 
-import { version, type PDFDocumentLoadingTask } from "pdfjs-dist";
-import { test } from "vitest";
+import { type PDFDocumentLoadingTask, version } from "pdfjs-dist";
 import { READER } from "src/lib/analysis";
 import { emit } from "src/lib/emit";
 import { openPdf } from "src/lib/pdf";
 import { readPage } from "src/lib/read";
-import { structure, type ReadPage } from "src/lib/structure";
+import { type ReadPage, structure } from "src/lib/structure";
 import { messageOf } from "src/lib/words";
-import { stem, type Drawn, type Job, type MdgestRun } from "./job.ts";
+import { test } from "vitest";
+import { type Drawn, type Job, type MdgestRun, stem } from "./job.ts";
 
 type Pdf = Awaited<PDFDocumentLoadingTask["promise"]>;
 

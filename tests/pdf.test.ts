@@ -2,7 +2,6 @@
  *  letting one document go leaves for the next, and what is read out of a
  *  document besides its pages. */
 
-import { expect, test, vi } from "vitest";
 import {
   openPdf,
   readOutline,
@@ -10,6 +9,7 @@ import {
   resolve,
   targetTop,
 } from "src/lib/pdf";
+import { expect, test, vi } from "vitest";
 import { pdfOf } from "./harness";
 
 const LETTER: [number, number] = [612, 792];

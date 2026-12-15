@@ -3,14 +3,14 @@
  *  document again rather than show a person a file they cannot fix
  *  (`convert.ts`). */
 
-import { describe, expect, test } from "vitest";
 import {
   ANALYSIS_FORMAT,
+  type Analysis,
   parseAnalysis,
   READER,
   UNUSABLE_ANALYSIS,
-  type Analysis,
 } from "src/lib/analysis";
+import { describe, expect, test } from "vitest";
 
 const page = {
   n: 1,

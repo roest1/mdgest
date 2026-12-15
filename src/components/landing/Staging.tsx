@@ -1,7 +1,7 @@
 import { ArrowRight } from "lucide-react";
 import { useMemo, useState } from "react";
-import { Spinner } from "src/components/shared/Spinner";
 import { FileTree } from "src/components/shared/FileTree";
+import { Spinner } from "src/components/shared/Spinner";
 import { WorkspaceName } from "src/components/shared/WorkspaceName";
 import type { Candidate, StageRow, StageView, Status } from "src/lib/protocol";
 import type { Entry, Mark } from "src/lib/tree";
@@ -402,9 +402,11 @@ export function Staging({
                       <Rename
                         key={renaming.sha256}
                         row={row}
-                        candidate={row.candidates.find(
-                          (c) => c.sha256 === renaming.sha256,
-                        )!}
+                        candidate={
+                          row.candidates.find(
+                            (c) => c.sha256 === renaming.sha256,
+                          )!
+                        }
                         taken={taken}
                         onRename={onRename}
                         onDone={() => setRenaming(null)}

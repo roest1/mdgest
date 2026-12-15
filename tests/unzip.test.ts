@@ -2,9 +2,9 @@
  *  manifests, by path, with everything else left in the archive. */
 
 import { strFromU8, strToU8 } from "fflate";
-import { describe, expect, test } from "vitest";
 import { MAX_ENTRIES } from "src/lib/limits";
 import { unzip } from "src/lib/unzip";
+import { describe, expect, test } from "vitest";
 import { zipOf } from "./harness";
 
 /** An archive of `files`, each entry's text its own name unless given. */

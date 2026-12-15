@@ -1,40 +1,40 @@
 import {
-  addTransitionType,
-  startTransition,
-  useState,
-  useEffect,
-  useMemo,
-  useRef,
-  ViewTransition,
-} from "react";
-import { Link, useNavigate, useParams } from "react-router";
-import {
   CircleAlert,
   CircleCheck,
   Download,
   PanelLeftClose,
   PanelLeftOpen,
 } from "lucide-react";
-import { Spinner } from "src/components/shared/Spinner";
-import { FileTree } from "src/components/shared/FileTree";
-import { WorkspaceName } from "src/components/shared/WorkspaceName";
+import {
+  addTransitionType,
+  startTransition,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  ViewTransition,
+} from "react";
+import { Link, useNavigate, useParams } from "react-router";
 import { barButton } from "src/components/editor/controls";
-import { TabBar } from "src/components/editor/TabBar";
 import { FormatBar } from "src/components/editor/FormatBar";
-import { Toolbar } from "src/components/editor/Toolbar";
+import { MarkdownPane } from "src/components/editor/MarkdownPane";
+import { PdfPane } from "src/components/editor/PdfPane";
 import { Split } from "src/components/editor/Split";
+import { TabBar } from "src/components/editor/TabBar";
+import { Toolbar } from "src/components/editor/Toolbar";
 import { TABS } from "src/components/editor/transitions";
+import { FileTree } from "src/components/shared/FileTree";
 import { Slide } from "src/components/shared/Slide";
+import { Spinner } from "src/components/shared/Spinner";
+import { WorkspaceName } from "src/components/shared/WorkspaceName";
 import { releaseAllAssets, releaseAssets } from "src/lib/assets";
 import { forgetReading } from "src/lib/convert";
 import { redoEdit, undoEdit } from "src/lib/editing";
-import { releaseAllParsed, releaseParsed } from "src/lib/parse";
 import { engine } from "src/lib/engine";
+import { releaseAllParsed, releaseParsed } from "src/lib/parse";
 import { useEditor } from "src/lib/store";
-import { messageOf } from "src/lib/words";
 import type { Entry } from "src/lib/tree";
-import { MarkdownPane } from "src/components/editor/MarkdownPane";
-import { PdfPane } from "src/components/editor/PdfPane";
+import { messageOf } from "src/lib/words";
 
 /** The editor's contents as the tab bar comes or goes: what was there
  *  fades out, what replaces it fades in once the frame has nearly arrived. */

@@ -7,7 +7,7 @@
  * the prose here has a capital and a descender on every line, so each line's
  * ink is 9.2pt tall and a 1.1 × gap is 10.12pt. */
 
-import { LEADING, PARAGRAPH, widthOf, type Pen } from "../fixtures/pdf";
+import { LEADING, PARAGRAPH, type Pen, widthOf } from "../fixtures/pdf";
 import type { Case } from "./case";
 import { joined, prose, TOP, X } from "./text";
 

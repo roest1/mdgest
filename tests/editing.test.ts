@@ -1,18 +1,18 @@
 /** Making an edit (`editing.ts`): shown at once, kept after, over the real
  *  engine and OPFS as in `convert.test.ts`. */
 
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import type * as Opfs from "src/lib/opfs";
 import { convert } from "src/lib/convert";
 import { commitEdits, saved } from "src/lib/editing";
 import type { Edits } from "src/lib/edits";
 import { emit } from "src/lib/emit";
 import { engine } from "src/lib/engine";
+import type * as Opfs from "src/lib/opfs";
 import { openPdf } from "src/lib/pdf";
-import { useEditor, type Reading } from "src/lib/store";
+import { type Reading, useEditor } from "src/lib/store";
 import { assetsPrefix, cacheDir, markdownPath } from "src/lib/workspace";
-import { buildPdf } from "./fixtures/pdf";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { prose, TOP, X } from "./cases/text";
+import { buildPdf } from "./fixtures/pdf";
 import { Client } from "./harness";
 
 const opfs = new Client(new URL("./worker.ts", import.meta.url)).bind<

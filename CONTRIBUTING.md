@@ -27,8 +27,8 @@ bun run dev # http://127.0.0.1:2048, or set WEB_PORT
 | ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ | --- |
 | `bun run dev`                   | vite dev server on 127.0.0.1:2048 (`WEB_PORT` to change it)                                                                    |     |
 | `bun run lint`                  | oxlint                                                                                                                         | ✓   |
-| `bun run format:check`          | prettier, pinned exactly, every option spelled out in `.prettierrc.json`                                                       | ✓   |
-| `bun run format`                | prettier, writing the fixes                                                                                                    |     |
+| `bun run format:check`          | biome for code and import order, prettier for Markdown, YAML and HTML; both pinned exactly                                     | ✓   |
+| `bun run format`                | the same two, writing the fixes                                                                                                |     |
 | `bun run typecheck`             | `tsc -b`, on its own so a type error does not read as a build failure                                                          | ✓   |
 | `bun run test`                  | vitest in headless Chromium, see [tests/README.md](tests/README.md)                                                            | ✓   |
 | `bun run test:watch`            | the same, re-run on save                                                                                                       |     |
@@ -50,7 +50,7 @@ every pull request.
 | ----- | ------------------------------------------------------------------------------------- |
 | build | `vite` (rolldown), `typescript`                                                       |
 | style | `tailwind` — a build-time compiler: the CSS it writes ships, the package does not     |
-| check | `oxlint`, `prettier`                                                                  |
+| check | `oxlint`, `biome`, `prettier`                                                         |
 | tests | `vitest` in headless Chromium via `playwright`; `pdf-lib` draws the reader's fixtures |
 
 None of these reach the browser. What runs there is the

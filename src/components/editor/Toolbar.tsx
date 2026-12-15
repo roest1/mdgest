@@ -6,6 +6,7 @@ import {
   Eye,
   EyeOff,
   Image,
+  type LucideIcon,
   Redo2,
   RefreshCw,
   RotateCcw,
@@ -14,14 +15,13 @@ import {
   Trash2,
   Type,
   Undo2,
-  type LucideIcon,
 } from "lucide-react";
 import {
+  type ReactNode,
   useLayoutEffect,
   useMemo,
   useRef,
   useState,
-  type ReactNode,
 } from "react";
 import { useMenuDismiss } from "src/components/shared/useMenuDismiss";
 import { outdated, readAgain } from "src/lib/convert";
@@ -32,14 +32,14 @@ import {
   setLineEdit,
   undoEdit,
 } from "src/lib/editing";
-import { isBlank, revertToOriginal, type Edits } from "src/lib/edits";
+import { type Edits, isBlank, revertToOriginal } from "src/lib/edits";
 import {
-  pageNumbers,
-  repeatedLines,
   type Choice,
+  pageNumbers,
   type RepeatedLine,
+  repeatedLines,
 } from "src/lib/furniture";
-import { useEditor, type Boxes } from "src/lib/store";
+import { type Boxes, useEditor } from "src/lib/store";
 import { barButton, iconButton } from "./controls";
 
 /** One running header or footer, as the panel lists it: what was found,

@@ -13,16 +13,16 @@
  * (`forgetReading`). A person can ask for a document to be read again with
  * the current reader, its edits dropped (`readAgain`). */
 
-import { READER, UNUSABLE_ANALYSIS, type Analysis } from "./analysis";
+import { type Analysis, READER, UNUSABLE_ANALYSIS } from "./analysis";
 import { saved } from "./editing";
-import { blankEdits, isBlank, type Edits } from "./edits";
+import { blankEdits, type Edits, isBlank } from "./edits";
 import { emit, type Markdown } from "./emit";
 import { engine } from "./engine";
 import type { PDFDocumentProxy, PDFPageProxy } from "./pdf";
 import type { Figure } from "./protocol";
 import { readPage } from "./read";
-import { structure, type ReadPage } from "./structure";
-import { useEditor, type Reading } from "./store";
+import { type Reading, useEditor } from "./store";
+import { type ReadPage, structure } from "./structure";
 import { messageOf } from "./words";
 import { assetsPrefix } from "./workspace";
 

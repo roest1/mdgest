@@ -1,12 +1,12 @@
-import { probe } from "src/lib/scrollsync";
 import {
   ChevronRight,
   createLucideIcon,
   Image as ImageIcon,
 } from "lucide-react";
-import { memo, useEffect, useRef, useState, type ReactNode } from "react";
+import { memo, type ReactNode, useEffect, useRef, useState } from "react";
 import { Slide, type SlideState } from "src/components/shared/Slide";
 import type { OutlineNode, PDFPageProxy } from "src/lib/pdf";
+import { probe } from "src/lib/scrollsync";
 import { PageCanvas } from "./PageCanvas";
 import type { Snapshots } from "./snapshots";
 

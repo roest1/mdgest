@@ -3,7 +3,7 @@
  *  to react-markdown's HTML draw with the same ones. */
 
 import type { Root } from "hast";
-import { toJsxRuntime, type Options } from "hast-util-to-jsx-runtime";
+import { type Options, toJsxRuntime } from "hast-util-to-jsx-runtime";
 import type { ReactElement } from "react";
 import { Fragment, jsx, jsxs } from "react/jsx-runtime";
 

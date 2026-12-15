@@ -14,13 +14,13 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { outDir } from "./cache.ts";
 import {
-  stem,
   type FileRun,
   type Job,
   type MdgestRun,
   type PeerRun,
+  stem,
 } from "./job.ts";
-import { revisionOf, type Benchmark } from "./manifest.ts";
+import { type Benchmark, revisionOf } from "./manifest.ts";
 import { installed, python } from "./python.ts";
 
 const ROOT = fileURLToPath(new URL("../..", import.meta.url));

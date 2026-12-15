@@ -22,8 +22,8 @@ import { existsSync } from "node:fs";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { revisionOf, TEXT_LAYER_CUTOFF, type Benchmark } from "./manifest.ts";
 import { stem } from "./job.ts";
+import { type Benchmark, revisionOf, TEXT_LAYER_CUTOFF } from "./manifest.ts";
 
 /** A stretch of text a page should hold. */
 export interface Quote {

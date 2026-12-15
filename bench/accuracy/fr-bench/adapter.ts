@@ -15,7 +15,7 @@
  *  its own "baseline" checks left out; the categories, baseline among
  *  them, are reported as it reports them. */
 
-import { readFile, readdir, rm, mkdir, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { Input, Scored, Tally, Verdict } from "../adapter.ts";

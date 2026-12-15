@@ -1,8 +1,8 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import "./index.css";
-import App from "./App.tsx";
 import { NeedsDesktop } from "src/components/landing/NeedsDesktop";
+import App from "./App.tsx";
 
 /** Whether this is a phone, which mdgest turns away. Tablets are let in.
  *

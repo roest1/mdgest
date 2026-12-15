@@ -1,23 +1,22 @@
 /** Page furniture -- printed page numbers, repeated headers and footers:
  *  what counts as each, and what each setting writes. */
 
-import { describe, expect, test } from "vitest";
 import {
   ANALYSIS_FORMAT,
-  READER,
   type Analysis,
   type Block,
+  READER,
 } from "src/lib/analysis";
 import {
   blankEdits,
   checkEdits,
+  type Edits,
   isBlank,
   redo,
   revertToOriginal,
   setFurniture,
   setLine,
   undo,
-  type Edits,
 } from "src/lib/edits";
 import { emit } from "src/lib/emit";
 import {
@@ -29,6 +28,7 @@ import {
   repeatedLines,
   wording,
 } from "src/lib/furniture";
+import { describe, expect, test } from "vitest";
 
 /** A text block at height `y` of an 800-high page. */
 function block(

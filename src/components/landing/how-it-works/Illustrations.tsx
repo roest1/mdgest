@@ -1,5 +1,5 @@
-import { Cursor } from "./Cursor";
 import { InkFilter, MarkdownMark } from "../Marks";
+import { Cursor } from "./Cursor";
 
 /** The three "how it works" drawings. Inline SVG rather than images so they
  * take color from the theme tokens and motion rules from the stylesheet, and

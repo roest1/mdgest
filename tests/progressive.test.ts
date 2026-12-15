@@ -10,15 +10,15 @@
  * from the top; and which are drawn, given the budget and which are near,
  * is held on `step` alone. */
 
-import { createElement, useLayoutEffect, useMemo, type RefObject } from "react";
+import { createElement, type RefObject, useLayoutEffect, useMemo } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, expect, test } from "vitest";
 import {
-  step,
-  useProgressive,
   type Item,
   type Prepare,
+  step,
+  useProgressive,
 } from "src/components/editor/progressive";
+import { afterEach, expect, test } from "vitest";
 
 const COUNT = 20;
 /** Each item's height, and the view's: two items show at once. */

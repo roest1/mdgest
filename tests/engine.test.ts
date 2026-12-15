@@ -1,7 +1,7 @@
 /** The engine worker's wire: what it does with a call it has no method for. */
 
-import { expect, test } from "vitest";
 import type { Reply, Startup } from "src/lib/protocol";
+import { expect, test } from "vitest";
 
 function spawn(): Promise<Worker> {
   return new Promise((resolve, reject) => {

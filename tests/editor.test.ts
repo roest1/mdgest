@@ -7,25 +7,25 @@
  * workspace is committed through the engine, and the browser's copy of it
  * discarded before and after each test, so each starts from nothing. */
 
-import { afterEach, beforeAll, beforeEach, expect, test, vi } from "vitest";
-import { page, userEvent } from "vitest/browser";
-import { createRoot, type Root } from "react-dom/client";
 import { createElement } from "react";
-import { RouterProvider, createMemoryRouter } from "react-router";
+import { createRoot, type Root } from "react-dom/client";
+import { createMemoryRouter, RouterProvider } from "react-router";
+import { ACTIONS_OUT as OUT } from "src/components/editor/blocks";
+import { inView, layout } from "src/components/editor/column";
 import { READER } from "src/lib/analysis";
 import { commitEdits, saved } from "src/lib/editing";
 import { engine } from "src/lib/engine";
 import type * as Opfs from "src/lib/opfs";
-import { useEditor, type Reading } from "src/lib/store";
+import { type Reading, useEditor } from "src/lib/store";
 import { cacheDir } from "src/lib/workspace";
-import { ACTIONS_OUT as OUT } from "src/components/editor/blocks";
-import { inView, layout } from "src/components/editor/column";
 import Editor from "src/routes/Editor";
+import { afterEach, beforeAll, beforeEach, expect, test, vi } from "vitest";
+import { page, userEvent } from "vitest/browser";
 // The app's own layout: which panes are hidden, and what scrolls.
 import "src/index.css";
-import { Client, pdfOf, type PdfExtras } from "./harness";
 import { prose, TOP, X } from "./cases/text";
 import { buildPdf, PARAGRAPH, type Pen } from "./fixtures/pdf";
+import { Client, type PdfExtras, pdfOf } from "./harness";
 
 let root: Root | null = null;
 let host: HTMLElement | null = null;
