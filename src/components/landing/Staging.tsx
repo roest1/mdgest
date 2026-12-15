@@ -402,9 +402,11 @@ export function Staging({
                       <Rename
                         key={renaming.sha256}
                         row={row}
-                        candidate={row.candidates.find(
-                          (c) => c.sha256 === renaming.sha256,
-                        )!}
+                        candidate={
+                          row.candidates.find(
+                            (c) => c.sha256 === renaming.sha256,
+                          )!
+                        }
                         taken={taken}
                         onRename={onRename}
                         onDone={() => setRenaming(null)}

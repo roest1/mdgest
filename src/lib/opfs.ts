@@ -447,9 +447,9 @@ export async function writeManifest(manifest: Manifest): Promise<void> {
  *  a browser at a time, so continuing from another means this one goes --
  *  which is why the landing confirms before calling it. */
 export async function clearWorkspace(): Promise<void> {
-  const all = await (
-    await root()
-  ).getDirectoryHandle(WORKSPACES, { create: true });
+  const all = await (await root()).getDirectoryHandle(WORKSPACES, {
+    create: true,
+  });
   await all
     .removeEntry(WORKSPACE_ID, { recursive: true })
     .catch((cause: unknown) => {

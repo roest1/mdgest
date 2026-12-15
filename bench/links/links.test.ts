@@ -324,38 +324,34 @@ test.skipIf(picked.length === 0)("the run's header", async () => {
 });
 
 for (const file of picked) {
-  test(
-    file,
-    async () => {
-      const bytes = await (
-        await fetch(
-          `/${dir}/${file.split("/").map(encodeURIComponent).join("/")}`,
-        )
-      ).arrayBuffer();
-      const task = openPdf(new Uint8Array(bytes));
-      try {
-        const pdf = await task.promise;
-        const got = await measure(pdf);
-        const group = file.includes("/")
-          ? file.slice(0, file.lastIndexOf("/"))
-          : ".";
-        all.push(...got.checks.map((c) => ({ ...c, group })));
-        links += got.links;
-        headed += got.headed;
-        const missed = got.checks.filter((c) => c.verdict !== "heading");
-        if (missed.length) misses[file] = missed.slice(0, 40);
-        const by = (k: Check["by"]) => got.checks.filter((c) => c.by === k);
-        await say(
-          `  ${file} (${got.pages} pages): outline ${tally(by("outline"))}; named ${tally(by("named"))}; links in the markdown ${got.headed}/${got.links} go to a heading`,
-        );
-      } catch (cause) {
-        await say(`  ${file}: not read: ${String(cause)}`);
-      } finally {
-        await task.destroy();
-      }
-    },
-    900_000,
-  );
+  test(file, async () => {
+    const bytes = await (
+      await fetch(
+        `/${dir}/${file.split("/").map(encodeURIComponent).join("/")}`,
+      )
+    ).arrayBuffer();
+    const task = openPdf(new Uint8Array(bytes));
+    try {
+      const pdf = await task.promise;
+      const got = await measure(pdf);
+      const group = file.includes("/")
+        ? file.slice(0, file.lastIndexOf("/"))
+        : ".";
+      all.push(...got.checks.map((c) => ({ ...c, group })));
+      links += got.links;
+      headed += got.headed;
+      const missed = got.checks.filter((c) => c.verdict !== "heading");
+      if (missed.length) misses[file] = missed.slice(0, 40);
+      const by = (k: Check["by"]) => got.checks.filter((c) => c.by === k);
+      await say(
+        `  ${file} (${got.pages} pages): outline ${tally(by("outline"))}; named ${tally(by("named"))}; links in the markdown ${got.headed}/${got.links} go to a heading`,
+      );
+    } catch (cause) {
+      await say(`  ${file}: not read: ${String(cause)}`);
+    } finally {
+      await task.destroy();
+    }
+  }, 900_000);
 }
 
 afterAll(async () => {

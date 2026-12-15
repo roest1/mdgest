@@ -271,16 +271,18 @@ function view(): StageView {
     },
     title: named ?? workspace?.manifest.name ?? null,
     unreadable,
-    rows: rows().map(({ docId, status, own }): StageRow => ({
-      docId,
-      status,
-      candidates: own.map((c) => ({
-        sha256: c.sha256,
-        name: c.name,
-        bytes: c.bytes,
-        from: c.from,
-      })),
-    })),
+    rows: rows().map(
+      ({ docId, status, own }): StageRow => ({
+        docId,
+        status,
+        candidates: own.map((c) => ({
+          sha256: c.sha256,
+          name: c.name,
+          bytes: c.bytes,
+          from: c.from,
+        })),
+      }),
+    ),
   };
 }
 

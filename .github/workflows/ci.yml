@@ -35,9 +35,11 @@ jobs:
       - name: lint
         run: bun run lint
 
-      # prettier is pinned exactly in package.json, and .prettierrc.json spells
-      # out every option, so this agrees with format-on-save in the editor
-      # rather than with whatever the latest prettier's defaults happen to be.
+      # Biome formats the code and sorts its imports; prettier formats what
+      # Biome does not do yet: Markdown, YAML and HTML. Both are pinned exactly
+      # in package.json and spell out their options (biome.json,
+      # .prettierrc.json), so this agrees with format-on-save in the editor
+      # rather than with whatever the latest defaults happen to be.
       - name: format
         run: bun run format:check
 

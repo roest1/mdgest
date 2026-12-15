@@ -205,4 +205,5 @@ export type Reply<M extends Method = Method> =
  *  racing the worker's first import. */
 export const READY = "__engine_ready__" as const;
 export type Startup =
-  { id: 0; ready: typeof READY } | { id: 0; ok: false; error: Failure };
+  | { id: 0; ready: typeof READY }
+  | { id: 0; ok: false; error: Failure };
