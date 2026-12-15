@@ -167,9 +167,11 @@ function Anchor({
 const ARRIVAL = 16;
 
 /** Scroll `scroller` to where `top()` says the block is, and keep it there
- *  while the pages around it are drawn and settle -- a page not drawn yet
- *  is placed where it is estimated to be -- for at most `frames` frames,
- *  or until the block is drawn and where it should be. */
+ *  while the pages around it are drawn and settle, for at most `frames`
+ *  frames, or until the block itself is where it should be. Asked of the
+ *  block and not of `top()`, which only estimates the place on a page not
+ *  drawn yet, or drawn and skipped by the browser while it is far off
+ *  screen (`tops.ts`): being where an estimate says is not having arrived. */
 function arriveAt(
   scroller: HTMLElement,
   id: string,
@@ -185,7 +187,12 @@ function arriveAt(
       `[data-piece] [data-block="${CSS.escape(id)}"]`,
     );
     if (Math.abs(scroller.scrollTop - want) > 1) scroller.scrollTop = want;
-    else if (drawn) return;
+    else if (drawn) {
+      const below =
+        drawn.getBoundingClientRect().top -
+        scroller.getBoundingClientRect().top;
+      if (Math.abs(below - ARRIVAL) <= 1) return;
+    }
     if (--left > 0) requestAnimationFrame(step);
   };
   step();
