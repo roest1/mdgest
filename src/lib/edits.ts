@@ -154,7 +154,11 @@ function checkBlocks(
     const { role, level, depth, break_before, break_after } = edit;
     if (
       role !== undefined &&
-      !(typeof role === "string" && (ROLES as readonly string[]).includes(role))
+      !(
+        typeof role === "string" &&
+        role !== "table" && // the reader's alone: there is nothing to make one of
+        (ROLES as readonly string[]).includes(role)
+      )
     )
       throw bad("role");
     if (

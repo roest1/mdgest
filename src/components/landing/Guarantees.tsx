@@ -10,7 +10,7 @@ const KEPT = [
   "Folder structure is kept.",
 ];
 
-const NOT_YET = ["Math equations", "Tables", "Mermaid diagrams", "Code blocks"];
+const NOT_YET = ["Math equations", "Mermaid diagrams", "Code blocks"];
 
 export function Guarantees() {
   return (

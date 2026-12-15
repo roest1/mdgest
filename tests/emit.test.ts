@@ -10,6 +10,7 @@ import {
   type Block,
   type Page,
   type Role,
+  type Span,
 } from "src/lib/analysis";
 import {
   apply,
@@ -600,4 +601,132 @@ test("written a page at a time through a run of edits, the markdown is what a fr
   expect(emit(doc, "doc.assets/", back)).toEqual(
     emit(structuredClone(doc), "doc.assets/", edits),
   );
+});
+
+// ---- tables ---------------------------------------------------------------
+
+const said = (text: string, more: Partial<Span> = {}): Span[] =>
+  text ? [{ text, bold: false, italic: false, ...more }] : [];
+
+function tableBlock(id: string, rows: Span[][][]): Block {
+  return {
+    ...block(id, "", "table"),
+    kind: "table",
+    page: 1,
+    text: rows
+      .flat(2)
+      .map((s) => s.text)
+      .join(" "),
+    table: { rows, align: rows[0].map(() => null) },
+  };
+}
+
+const tabled = (rows: Span[][][], ...after: Block[]): Analysis => ({
+  ...doc,
+  pages: [
+    page(1, [block("p1b0", "Pumps"), tableBlock("p1t0", rows), ...after]),
+  ],
+});
+
+const STOCK = [
+  [said("Part"), said("Stock")],
+  [said("Gasket"), said("12")],
+];
+
+test("a table is one block, placed on every line it is written on", () => {
+  const md = emit(tabled(STOCK, block("p1b1", "Done.")), "doc.assets/");
+  expect(md.text).toBe(
+    [
+      "Pumps",
+      "",
+      "| Part | Stock |",
+      "| --- | --- |",
+      "| Gasket | 12 |",
+      "",
+      "Done.",
+      "",
+    ].join("\n"),
+  );
+  expect(md.blocks.p1t0).toMatchObject({ n: 2, from: 3, to: 5 });
+  expect(md.lines.slice(2, 5).map((l) => l.block)).toEqual(
+    Array(3).fill("p1t0"),
+  );
+  expect(md.blocks.p1b1).toMatchObject({ n: 3, from: 7 });
+});
+
+test("a hidden table is a comment a row, a deleted one is gone, and undo brings it back", () => {
+  const analysis = tabled(STOCK);
+  const shown = emit(analysis, "doc.assets/").text;
+  const hidden = emit(
+    analysis,
+    "doc.assets/",
+    withEdits({ p1t0: { hidden: true } }),
+  );
+  expect(hidden.text).toContain(
+    "<!-- | Part | Stock | -->\n<!-- | --- | --- | -->\n<!-- | Gasket | 12 | -->",
+  );
+  expect(hidden.blocks.p1t0).toMatchObject({ from: 3, to: 5, hidden: true });
+
+  const table = analysis.pages[0].blocks[1];
+  const gone = apply(blankEdits(), [table], () => ({ deleted: true }));
+  expect(emit(analysis, "doc.assets/", gone).text).toBe("Pumps\n");
+  expect(emit(analysis, "doc.assets/", undo(gone)).text).toBe(shown);
+});
+
+test("a link in a cell goes out of the document, or to the heading it lands under", () => {
+  const to = { page: 1, x: 0, y: 0 };
+  const analysis = tabled([
+    [said("Part"), said("See")],
+    [
+      said("Gasket", { href: "https://example.com/a|b" }),
+      said("Pumps", { to }),
+    ],
+  ]);
+  analysis.pages[0].blocks[0] = block("p1b0", "Pump care", "heading");
+  const { text } = emit(analysis, "doc.assets/");
+  expect(text).toContain(
+    "| [Gasket](https://example.com/a%7Cb) | [Pumps](#pump-care) |",
+  );
+  // Hidden, the heading is nowhere to go.
+  expect(
+    emit(analysis, "doc.assets/", withEdits({ p1b0: { hidden: true } })).text,
+  ).toContain("| Pumps |");
+});
+
+// A cell escapes only what would read as markup, so it is held to reading
+// back as printed, whatever it holds.
+test("a cell reads back as it is printed", () => {
+  const printed = [
+    "a|b", "*x*", "**x**", "0.31*", "0.616 (16.367)***", "0.03* (0.01)*",
+    "4*5*6", "* a *b", "a_b_c", "_a_", "~a~", "~~a~~", "~5", "[25]", "[a](b)",
+    "[^1]", "[a]: b", "<.001", "<b>", "</b>", "<!-- x -->", "A & B", "&amp;",
+    "&#42;", "`x`", "a\\b", "\\|", "\\*", "***", "* * *", "---", "# x", "1. x",
+    "- x", "> x", "![a](b)", "(*)", "a*, b*", "*a, *b",
+  ]; // prettier-ignore
+  for (const text of printed) {
+    const { text: md } = emit(
+      tabled([
+        [said("A"), said("B")],
+        [said(text), said("end")],
+      ]),
+      "doc.assets/",
+    );
+    const words = (node: RootContent | ElementContent): string =>
+      node.type === "text"
+        ? node.value
+        : node.type === "element"
+          ? node.children.map(words).join("")
+          : "";
+    const find = (
+      nodes: (RootContent | ElementContent)[],
+      tag: string,
+    ): ElementContent[] =>
+      nodes.flatMap((n) =>
+        n.type !== "element"
+          ? []
+          : [...(n.tagName === tag ? [n] : []), ...find(n.children, tag)],
+      );
+    const cells = find(toHast(md).children, "td").map(words);
+    expect(cells, md).toEqual([text, "end"]);
+  }
 });

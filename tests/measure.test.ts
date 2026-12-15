@@ -160,6 +160,9 @@ describe("every reader case's markdown", () => {
     for (const c of list)
       if (c.markdown !== undefined)
         test(`${group}: ${c.name}`, () => {
-          expect(measure(c.markdown!).gfm).toEqual([]);
+          // A table is the one thing written that is GFM's own.
+          expect(measure(c.markdown!).gfm).toEqual(
+            group === "tables" ? ["tables"] : [],
+          );
         });
 });

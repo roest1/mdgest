@@ -25,10 +25,17 @@ import {
   type Destination,
   type Line,
   type Picture,
+  type Span,
 } from "./analysis";
 import { resolve } from "./pdf";
 import type { Figure } from "./protocol";
-import { BULLET_ONLY, MARKER_ONLY, type ReadPage } from "./structure";
+import {
+  BULLET_ONLY,
+  MARKER_ONLY,
+  type ReadPage,
+  type ReadTable,
+} from "./structure";
+import { findTables, type Rules } from "./tables";
 import { figureName } from "./workspace";
 
 export interface Read {
@@ -162,18 +169,22 @@ interface Drawn {
 }
 
 /** Walk the page's operators with the transform pdf.js's canvas would
- *  have at each, and note every image painted. Forms are inlined in the
+ *  have at each, and note every image painted and every path. Forms are inlined in the
  *  list between begin and end operators, which save and restore around
  *  their matrix; transparency groups save and restore too.
  *
  * The list is pdf.js's unoptimized one: what drawing a page merges -- runs
  * of inline images or masks into one group or repeat operator -- comes
  * here one image at a time (`pictures-inline-run` and the two after it). */
-async function findDrawn(page: PDFPageProxy): Promise<Drawn[]> {
+async function findDrawn(
+  page: PDFPageProxy,
+): Promise<{ images: Drawn[]; rules: Rules }> {
   const { fnArray, argsArray } = await page.getOperatorList({
     annotationMode: AnnotationMode.DISABLE,
   });
   const found: Drawn[] = [];
+  const rules: Rules = { across: [], down: [] };
+  const toPage = page.getViewport({ scale: 1 }).transform as Matrix;
   let ctm: Matrix = [1, 0, 0, 1, 0, 0];
   const stack: Matrix[] = [];
   for (let i = 0; i < fnArray.length; i++) {
@@ -193,8 +204,9 @@ async function findDrawn(page: PDFPageProxy): Promise<Drawn[]> {
         break;
       case OPS.paintFormXObjectBegin: {
         stack.push(ctm);
-        const m = args?.[0];
-        if (Array.isArray(m) && m.length === 6) ctm = mul(ctm, m as Matrix);
+        // pdf.js packs it as a Float32Array, not the array the types say.
+        const m = args?.[0] as ArrayLike<number> | null | undefined;
+        if (m?.length === 6) ctm = mul(ctm, Array.from(m) as Matrix);
         break;
       }
       case OPS.paintImageXObject:
@@ -221,9 +233,106 @@ async function findDrawn(page: PDFPageProxy): Promise<Drawn[]> {
       case OPS.paintImageMaskXObject:
         found.push({ ctm, source: { kind: "mask", arg: args![0] as MaskArg } });
         break;
+      case OPS.constructPath: {
+        const [op, data] = args as [number, unknown[]];
+        // Not a path only clipped to, which draws nothing.
+        if (op !== OPS.endPath && data?.[0] instanceof Float32Array)
+          noteRules(rules, data[0], STROKES.has(op), mul(toPage, ctm));
+        break;
+      }
     }
   }
-  return found;
+  return { images: found, rules };
+}
+
+// ---- drawn lines ----------------------------------------------------------------
+
+/** The operators that draw a path's outline. */
+const STROKES = new Set<number>([
+  OPS.stroke,
+  OPS.closeStroke,
+  OPS.fillStroke,
+  OPS.eoFillStroke,
+  OPS.closeFillStroke,
+  OPS.closeEOFillStroke,
+]);
+/** A filled shape no thicker than this is a line. */
+const RULE_PT = 3;
+/** How far off straight a line may be, and the shortest that is a rule: a
+ *  table's lines, not a letter's drawn as a shape. */
+const SLANT_PT = 1;
+const MIN_ACROSS = 8;
+const MIN_DOWN = 5;
+
+/** The steps of a path as pdf.js packs them, each followed by its points:
+ *  one, one, three, two and none. */
+const PATH_POINTS = [1, 1, 3, 2, 0];
+
+/** Note the lines across and down the page that a path draws: its straight
+ *  sides where they are stroked, a filled shape thin enough to be a line,
+ *  and the sides of any other filled box, whose edges bound what is in it
+ *  as a line would. `m` takes the path to the page. */
+function noteRules(
+  rules: Rules,
+  path: Float32Array,
+  stroked: boolean,
+  m: Matrix,
+) {
+  let edge = false;
+  const note = ([x0, y0]: number[], [x1, y1]: number[]) => {
+    const [w, h] = [Math.abs(x1 - x0), Math.abs(y1 - y0)];
+    if (h <= SLANT_PT && w >= MIN_ACROSS)
+      rules.across.push({
+        at: (y0 + y1) / 2,
+        from: Math.min(x0, x1),
+        to: Math.max(x0, x1),
+        edge,
+      });
+    else if (w <= SLANT_PT && h >= MIN_DOWN)
+      rules.down.push({
+        at: (x0 + x1) / 2,
+        from: Math.min(y0, y1),
+        to: Math.max(y0, y1),
+        edge,
+      });
+  };
+  let shape: [number, number][] = [];
+  let sides: [number, number][][] = [];
+  let curved = false;
+  const close = () => {
+    if (shape.length > 1) {
+      const { x, y, w, h } = around(shape);
+      edge = !stroked && Math.min(w, h) > RULE_PT;
+      if (!stroked && Math.min(w, h) <= RULE_PT) {
+        if (w > h) note([x, y + h / 2], [x + w, y + h / 2]);
+        else note([x + w / 2, y], [x + w / 2, y + h]);
+      } else if (stroked || (!curved && shape.length <= 5))
+        for (const [a, b] of sides) note(a, b);
+    }
+    shape = [];
+    sides = [];
+    curved = false;
+  };
+  for (let i = 0; i < path.length;) {
+    const step = path[i++];
+    const count = PATH_POINTS[step];
+    if (count === undefined) return;
+    if (step === 0) close();
+    if (count === 0) {
+      if (shape.length > 1) sides.push([shape[shape.length - 1], shape[0]]);
+      continue;
+    }
+    const p: [number, number] = [
+      path[i + 2 * count - 2],
+      path[i + 2 * count - 1],
+    ];
+    i += 2 * count;
+    Util.applyTransform(p, m); // in place
+    if (step === 1 && shape.length) sides.push([shape[shape.length - 1], p]);
+    if (count > 1) curved = true;
+    shape.push(p);
+  }
+  close();
 }
 
 function canvasOf(w: number, h: number): HTMLCanvasElement {
@@ -371,7 +480,7 @@ async function imageOf(
 
 async function readPictures(
   page: PDFPageProxy,
-): Promise<{ pictures: Picture[]; figures: Figure[] }> {
+): Promise<{ pictures: Picture[]; figures: Figure[]; rules: Rules }> {
   const viewport = page.getViewport({ scale: 1 });
   const toPage = viewport.transform as Matrix;
   const pictures: Picture[] = [];
@@ -382,7 +491,8 @@ async function readPictures(
   // Where each image lands, and its pixels asked for: every one at once, so
   // a page naming images pdf.js is slow to send waits for the slowest, not
   // for each in turn.
-  const placed = (await findDrawn(page)).flatMap((drawn) => {
+  const { images, rules } = await findDrawn(page);
+  const placed = images.flatMap((drawn) => {
     // The unit square under the transform is where the image lands.
     const m = mul(toPage, drawn.ctm);
     const corners = (
@@ -447,7 +557,7 @@ async function readPictures(
     });
     figures.push({ name, bytes });
   }
-  return { pictures, figures };
+  return { pictures, figures, rules };
 }
 
 // ---- text -----------------------------------------------------------------------
@@ -1009,13 +1119,93 @@ function lineOf(group: Run[]): Line {
   };
 }
 
-function readLines(runs: Run[]): Line[] {
-  const lines: Line[] = [];
+/** Runs as the lines they make: each baseline's, cut at its gutters. */
+function layLines(runs: Run[]): Run[][][] {
   const bands = baselines(runs);
-  for (let i = 0; i < bands.length; i += 1) {
-    for (const group of neighbors(bands, i)) lines.push(lineOf(group));
+  return bands.map((_, i) => neighbors(bands, i));
+}
+
+const downThePage = (p: Line, q: Line) =>
+  p.box.y - q.box.y || p.box.x - q.box.x;
+
+// ---- tables ---------------------------------------------------------------------
+
+/** A cell's lines as its spans: the runs, those next to one another in one
+ *  style and of one link together. `linkOf` says where a run links. */
+function spansOf(
+  lines: Run[][],
+  linkOf: (run: Run) => LinkTarget | undefined,
+): Span[] {
+  const spans: (Span & { target?: LinkTarget })[] = [];
+  for (const line of lines) {
+    let previous: Run | null = null;
+    for (const run of line) {
+      const gap = previous ? run.box.x - previous.box.x - previous.box.w : 0;
+      const spaced =
+        previous === null ||
+        previous.trail ||
+        run.lead ||
+        gap > SPACE_GAP_RATIO * Math.max(run.box.h, 1);
+      const target = linkOf(run);
+      const open = spans[spans.length - 1];
+      const glue = open && spaced ? " " : "";
+      if (
+        open &&
+        open.bold === run.bold &&
+        open.italic === run.italic &&
+        open.target === target
+      )
+        open.text += glue + run.text;
+      else {
+        if (open) open.text += glue;
+        spans.push({
+          text: run.text,
+          bold: run.bold,
+          italic: run.italic,
+          target,
+        });
+      }
+      previous = run;
+    }
   }
-  return lines.sort((p, q) => p.box.y - q.box.y || p.box.x - q.box.x);
+  return spans.map(({ target, ...span }) => ({
+    ...span,
+    ...(target && ("url" in target ? { href: target.url } : { to: target.to })),
+  }));
+}
+
+/** The page's lines, in order down it, and its tables. A table's text is
+ *  lines too, one for each line of each cell. */
+function readLines(
+  runs: Run[],
+  rules: Rules,
+  links: { box: Box; target: LinkTarget }[],
+): { lines: Line[]; tables: ReadTable[] } {
+  const { tables, rest } = findTables(runs, rules, layLines);
+  const lines = layLines(rest).flat().map(lineOf);
+  const linkOf = (run: Run) =>
+    links.find(
+      ({ box }) =>
+        Math.max(0, overlapX(box, run.box)) *
+          Math.max(0, overlapY(box, run.box)) >=
+        LINK_COVER * run.box.w * run.box.h,
+    )?.target;
+  const held = tables.map((table) => {
+    const own = [...new Set(table.rows.flat(2))].map(lineOf);
+    lines.push(...own);
+    return own;
+  });
+  lines.sort(downThePage);
+  const at = new Map(lines.map((line, i) => [line, i]));
+  return {
+    lines,
+    tables: tables.map((table, i) => ({
+      box: rounded(table.box),
+      lines: held[i].map((line) => at.get(line)!).sort((a, b) => a - b),
+      rows: table.rows.map((row) => row.map((cell) => spansOf(cell, linkOf))),
+      align: table.align,
+    })),
+  };
 }
 
 // ---- links ----------------------------------------------------------------------
@@ -1153,12 +1343,13 @@ export async function readPage(
   doc?: PDFDocumentProxy,
 ): Promise<Read> {
   const { width, height } = page.getViewport({ scale: 1 });
-  const { pictures, figures } = await readPictures(page);
+  const { pictures, figures, rules } = await readPictures(page);
   const runs = await readRuns(page);
   // Taken before the runs are grouped, whatever the grouping does to them.
   const text = runs.map((run) => run.text).join(" ");
-  const lines = readLines(runs);
-  markLinks(lines, await readLinks(page, doc));
+  const links = await readLinks(page, doc);
+  const { lines, tables } = readLines(runs, rules, links);
+  markLinks(lines, links);
   // The decoded images are the bulk of what pdf.js holds per page, and a
   // page being drawn keeps its own; this only frees what nothing is using.
   page.cleanup();
@@ -1169,6 +1360,7 @@ export async function readPage(
       height: round(height),
       lines,
       pictures,
+      tables,
     },
     figures,
     text,
