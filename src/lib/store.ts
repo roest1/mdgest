@@ -10,8 +10,8 @@ import type { Edits } from "./edits";
 import type { Markdown } from "./emit";
 import {
   lassoed,
-  picked,
   type Modifiers,
+  picked,
   type Selection,
   type Side,
 } from "./selection";

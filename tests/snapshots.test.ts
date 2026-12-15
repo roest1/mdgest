@@ -1,8 +1,8 @@
 /** What the thumbnails' snapshots keep: one per page, sharp enough for the
  *  screen, and a scale-down that does not turn fine detail into speckle. */
 
-import { afterEach, expect, test } from "vitest";
 import { Snapshots } from "src/components/editor/snapshots";
+import { afterEach, expect, test } from "vitest";
 
 const ratio = Object.getOwnPropertyDescriptor(window, "devicePixelRatio");
 const setRatio = (value: number) =>

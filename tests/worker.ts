@@ -9,7 +9,7 @@
 
 import * as opfs from "src/lib/opfs";
 import * as stage from "src/lib/stage";
-import { serve, type Modules } from "./harness";
+import { type Modules, serve } from "./harness";
 
 let moves = 0;
 let refuse = false;

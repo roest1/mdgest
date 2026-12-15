@@ -1,6 +1,5 @@
 /** The upload file-type policy: what a drop keeps and what it throws away. */
 
-import { describe, expect, test } from "vitest";
 import {
   isJunk,
   isManifest,
@@ -10,6 +9,7 @@ import {
   under,
   workspaceRoots,
 } from "src/lib/upload";
+import { describe, expect, test } from "vitest";
 
 describe("types", () => {
   test("match on extension, any case", () => {

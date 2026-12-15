@@ -21,7 +21,7 @@
 
 import type { Analysis, Block, Role } from "./analysis";
 import { LIST_ROLES } from "./analysis";
-import { apply, shape, type Change, type Edits, type Shaped } from "./edits";
+import { apply, type Change, type Edits, type Shaped, shape } from "./edits";
 import type { Placed } from "./emit";
 
 /** What a block is written as, one button each. */

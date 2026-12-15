@@ -14,20 +14,20 @@
  */
 
 import {
+  assetsDir,
+  byCodeUnit,
   CACHE,
+  cacheDir,
+  isDocId,
   MANIFEST,
   MARKDOWN,
+  type Manifest,
+  markdownPath,
   SOURCES,
+  sourcePath,
   TEMP,
   WORKSPACE_ID,
   WORKSPACES,
-  assetsDir,
-  byCodeUnit,
-  cacheDir,
-  isDocId,
-  markdownPath,
-  sourcePath,
-  type Manifest,
 } from "./workspace";
 
 /** TypeScript's DOM lib omits the synchronous handle, and is right to: it does

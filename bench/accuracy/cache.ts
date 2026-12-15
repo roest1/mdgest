@@ -5,7 +5,7 @@
 
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { revisionOf, type Benchmark } from "./manifest.ts";
+import { type Benchmark, revisionOf } from "./manifest.ts";
 
 /** `~/.cache/mdgest-bench`, or wherever `MDGEST_BENCH_CACHE` says. */
 export const CACHE =

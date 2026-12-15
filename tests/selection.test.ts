@@ -1,18 +1,18 @@
 /** Which blocks a click or a lasso selects (`selection.ts`), and the store
  *  letting a selection go with the reading it was made on. */
 
-import { afterEach, describe, expect, test } from "vitest";
+import { blankEdits } from "src/lib/edits";
 import type { Placed } from "src/lib/emit";
 import {
   lassoed,
-  picked,
-  selectedByPage,
   type Modifiers,
+  picked,
   type Selection,
   type Side,
+  selectedByPage,
 } from "src/lib/selection";
-import { blankEdits } from "src/lib/edits";
 import { useEditor } from "src/lib/store";
+import { afterEach, describe, expect, test } from "vitest";
 
 /** Two pages of three blocks each, the middle one of page 1 deleted. */
 const order = ["p1b0", "p1b1", "p1b2", "p2b0", "p2b1", "p2b2"];

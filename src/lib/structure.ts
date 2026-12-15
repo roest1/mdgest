@@ -12,18 +12,18 @@
 
 import {
   ANALYSIS_FORMAT,
-  READER,
-  LIST_ROLES,
-  overlapX,
-  overlapY,
-  samePlace,
-  union,
   type Analysis,
   type Block,
   type Box,
+  LIST_ROLES,
   type Line,
+  overlapX,
+  overlapY,
   type Page,
+  READER,
   type Role,
+  samePlace,
+  union,
 } from "./analysis";
 
 /** What `read.ts` hands over: a page before its blocks are made. */

@@ -17,16 +17,16 @@ import ReactMarkdown, {
   type ExtraProps,
 } from "react-markdown";
 import remarkGfm from "remark-gfm";
-import { describe, expect, test } from "vitest";
 import { drawTree } from "src/components/editor/drawTree";
 import type { Analysis } from "src/lib/analysis";
-import { blankEdits, type BlockEdit, type Edits } from "src/lib/edits";
+import { type BlockEdit, blankEdits, type Edits } from "src/lib/edits";
 import { emit, type Markdown, type SourceLine } from "src/lib/emit";
 import { isComment, toHast } from "src/lib/hast";
 import { openPdf } from "src/lib/pdf";
 import { pieces } from "src/lib/pieces";
 import { readPage } from "src/lib/read";
-import { structure, type ReadPage } from "src/lib/structure";
+import { type ReadPage, structure } from "src/lib/structure";
+import { describe, expect, test } from "vitest";
 import { cases } from "./cases";
 import { buildPdf } from "./fixtures/pdf";
 

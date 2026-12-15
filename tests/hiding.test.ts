@@ -2,16 +2,16 @@
  *  offers for a mix of shown, hidden and deleted blocks, and the edit each
  *  makes, read back through `emit`. */
 
-import { describe, expect, test } from "vitest";
 import {
   ANALYSIS_FORMAT,
-  READER,
   type Analysis,
   type Block,
+  READER,
 } from "src/lib/analysis";
-import { blankEdits, undo, type Edits } from "src/lib/edits";
+import { blankEdits, type Edits, undo } from "src/lib/edits";
 import { emit } from "src/lib/emit";
-import { actionsFor, hiding, type Action } from "src/lib/hiding";
+import { type Action, actionsFor, hiding } from "src/lib/hiding";
+import { describe, expect, test } from "vitest";
 
 function block(id: string): Block {
   return {

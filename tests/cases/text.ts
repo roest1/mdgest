@@ -2,7 +2,7 @@
  *  so every line's ink box is the same height and the gaps between them
  *  are what a case says they are. */
 
-import { PARAGRAPH, type Face, type Pen, type Style } from "../fixtures/pdf";
+import { type Face, PARAGRAPH, type Pen, type Style } from "../fixtures/pdf";
 
 /** The left margin. */
 export const X = 72;

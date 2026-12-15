@@ -1,6 +1,5 @@
 /** Where things live in a workspace, and what a name is allowed to be. */
 
-import { describe, expect, test } from "vitest";
 import {
   assetsDir,
   assetsPrefix,
@@ -22,12 +21,13 @@ import {
   isRecord,
   markdownPath,
   parseManifest,
-  renameStem,
   renamedId,
+  renameStem,
   slug,
   sourcePath,
   stem,
 } from "src/lib/workspace";
+import { describe, expect, test } from "vitest";
 
 describe("cleanSegment", () => {
   test("keeps letters of any script, digits, and . _ space -", () => {

@@ -5,9 +5,9 @@
  * reachable is revoked -- the figures of a scanned document are the largest
  * thing the editor holds, and a leak of them is invisible. */
 
-import { afterEach, describe, expect, test, vi } from "vitest";
 import { assetUrl, releaseAssets } from "src/lib/assets";
 import { engine } from "src/lib/engine";
+import { afterEach, describe, expect, test, vi } from "vitest";
 
 const bytes = (text: string) => new TextEncoder().encode(text);
 

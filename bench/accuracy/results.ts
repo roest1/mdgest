@@ -9,8 +9,8 @@ import { execSync } from "node:child_process";
 import { appendFile, mkdir } from "node:fs/promises";
 import { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
-import { revisionOf, type Benchmark } from "./manifest.ts";
 import type { Score } from "./adapter.ts";
+import { type Benchmark, revisionOf } from "./manifest.ts";
 import type { Conversion } from "./tools.ts";
 
 export interface Line {

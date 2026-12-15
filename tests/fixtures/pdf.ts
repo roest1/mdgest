@@ -9,12 +9,12 @@
 import {
   PDFArray,
   PDFDocument,
+  type PDFFont,
   PDFName,
   PDFNull,
   PDFString,
   StandardFontEmbedder,
   StandardFonts,
-  type PDFFont,
 } from "pdf-lib";
 import { solidPng } from "./png";
 

@@ -6,10 +6,10 @@
  * every test file shares it: each test starts from an emptied workspace,
  * and leaves one for the file after. */
 
-import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import type * as Opfs from "src/lib/opfs";
 import { emptyManifest } from "src/lib/workspace";
-import { Client, bytes } from "./harness";
+import { afterEach, beforeEach, describe, expect, test } from "vitest";
+import { bytes, Client } from "./harness";
 import type { Harness } from "./worker";
 
 type Api = typeof Opfs;

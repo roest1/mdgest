@@ -1,8 +1,8 @@
 /** What the markdown pane's Document properties say a file is: its length,
  *  its comments, and whether CommonMark renders all of it. */
 
-import { describe, expect, test } from "vitest";
 import { measure } from "src/lib/measure";
+import { describe, expect, test } from "vitest";
 import { cases } from "./cases";
 
 describe("measure", () => {

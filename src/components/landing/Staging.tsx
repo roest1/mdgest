@@ -1,7 +1,7 @@
 import { ArrowRight } from "lucide-react";
 import { useMemo, useState } from "react";
-import { Spinner } from "src/components/shared/Spinner";
 import { FileTree } from "src/components/shared/FileTree";
+import { Spinner } from "src/components/shared/Spinner";
 import { WorkspaceName } from "src/components/shared/WorkspaceName";
 import type { Candidate, StageRow, StageView, Status } from "src/lib/protocol";
 import type { Entry, Mark } from "src/lib/tree";

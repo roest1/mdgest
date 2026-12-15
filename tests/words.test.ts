@@ -1,7 +1,7 @@
 /** Words for a person: the helpers every sentence in the app reaches for. */
 
-import { describe, expect, test } from "vitest";
 import { few, plural } from "src/lib/words";
+import { describe, expect, test } from "vitest";
 
 describe("few", () => {
   test("names a few and counts the rest", () => {

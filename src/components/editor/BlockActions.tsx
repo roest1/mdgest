@@ -1,17 +1,17 @@
+import { Eye, EyeOff, RotateCcw, Trash2 } from "lucide-react";
 import {
+  type MouseEvent,
+  type PointerEvent,
+  type RefObject,
   useEffect,
   useLayoutEffect,
   useRef,
   useState,
-  type MouseEvent,
-  type PointerEvent,
-  type RefObject,
 } from "react";
-import { Eye, EyeOff, RotateCcw, Trash2 } from "lucide-react";
 import { actOnSelection } from "src/lib/editing";
 import { actionsFor } from "src/lib/hiding";
-import { ACTIONS_OUT } from "./blocks";
 import { useEditor } from "src/lib/store";
+import { ACTIONS_OUT } from "./blocks";
 
 /** A selected block as each surface marks it: ringed in the rendered view
  *  and on the page, lit as a row in the source. */

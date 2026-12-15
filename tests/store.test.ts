@@ -5,8 +5,8 @@
  * manifest is made without a prototype so they key it like any other. These
  * say the store does the same. */
 
+import { type Reading, useEditor } from "src/lib/store";
 import { beforeEach, describe, expect, test } from "vitest";
-import { useEditor, type Reading } from "src/lib/store";
 
 const reading = (pages: number): Reading => ({
   status: "reading",

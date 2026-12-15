@@ -10,16 +10,16 @@
  * be on disk, and the last is what is. */
 
 import {
+  type Edits,
   redo,
   revertToOriginal,
   setFurniture,
   setLine,
   undo,
-  type Edits,
 } from "./edits";
 import { emit } from "./emit";
 import { engine } from "./engine";
-import { restyle, type Press } from "./formatting";
+import { type Press, restyle } from "./formatting";
 import type { Choice, Furniture } from "./furniture";
 import { actionsFor, hiding } from "./hiding";
 import { useEditor } from "./store";

@@ -1,5 +1,5 @@
-import { useMemo, type ReactNode } from "react";
 import { Bold, IndentDecrease, IndentIncrease, Italic } from "lucide-react";
+import { type ReactNode, useMemo } from "react";
 import { formatSelection } from "src/lib/editing";
 import { formatFor, type Look, type Press } from "src/lib/formatting";
 import { useEditor } from "src/lib/store";

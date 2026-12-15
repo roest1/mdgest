@@ -9,9 +9,9 @@ import { GitHubLink } from "src/components/landing/GitHubLink";
 import { Guarantees } from "src/components/landing/Guarantees";
 import { HowItWorks } from "src/components/landing/how-it-works/HowItWorks";
 import { Staging } from "src/components/landing/Staging";
+import { useOverhang } from "src/hooks/useSize";
 import { engine } from "src/lib/engine";
 import type { StageView } from "src/lib/protocol";
-import { useOverhang } from "src/hooks/useSize";
 import { messageOf } from "src/lib/words";
 
 export default function Landing() {

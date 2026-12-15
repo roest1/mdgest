@@ -10,24 +10,24 @@
  * after a test that leaves the stage deliberately stale. OPFS is emptied
  * after each test as well as before, since the next file to run shares it. */
 
-import { afterEach, beforeEach, describe, expect, test } from "vitest";
+import {
+  ANALYSIS_FORMAT,
+  type Analysis,
+  type Page,
+  READER,
+} from "src/lib/analysis";
+import { MAX_MANIFEST } from "src/lib/limits";
 import type * as Opfs from "src/lib/opfs";
 import type { StageView } from "src/lib/protocol";
 import type * as Stage from "src/lib/stage";
-import { MAX_MANIFEST } from "src/lib/limits";
 import {
-  ANALYSIS_FORMAT,
-  READER,
-  type Analysis,
-  type Page,
-} from "src/lib/analysis";
-import {
-  MANIFEST as MANIFEST_NAME,
   assetsDir,
+  MANIFEST as MANIFEST_NAME,
   markdownPath,
   parseManifest,
 } from "src/lib/workspace";
-import { Client, bytes, zipOf } from "./harness";
+import { afterEach, beforeEach, describe, expect, test } from "vitest";
+import { bytes, Client, zipOf } from "./harness";
 
 const client = new Client(new URL("./worker.ts", import.meta.url));
 /** Call a `stage.ts` export in the worker. */

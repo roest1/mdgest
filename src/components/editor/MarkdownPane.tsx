@@ -1,38 +1,38 @@
 import type { Element as HastElement } from "hast";
 import { SquarePen } from "lucide-react";
 import {
+  type ComponentType,
+  type CSSProperties,
   createContext,
   createElement,
+  type HTMLAttributes,
+  type JSX,
   memo,
+  type RefCallback,
   useContext,
   useEffect,
   useLayoutEffect,
   useMemo,
   useRef,
   useState,
-  type ComponentType,
-  type CSSProperties,
-  type HTMLAttributes,
-  type JSX,
-  type RefCallback,
 } from "react";
 import { Spinner } from "src/components/shared/Spinner";
 import type { Analysis } from "src/lib/analysis";
 import { useAssetUrl } from "src/lib/assets";
 import type { Markdown, Placed } from "src/lib/emit";
 import { parseAhead, ready, treeOf } from "src/lib/parse";
-import { pieces, samePiece, type Piece } from "src/lib/pieces";
+import { type Piece, pieces, samePiece } from "src/lib/pieces";
 import { attachSync, invalidateSync, remeasureSync } from "src/lib/scrollsync";
 import { modifiers, offBlocks } from "src/lib/selection";
-import { BlockActions } from "./BlockActions";
-import { useEditor, type Reading } from "src/lib/store";
+import { type Reading, useEditor } from "src/lib/store";
 import { assetsPrefix } from "src/lib/workspace";
+import { BlockActions } from "./BlockActions";
 import { barButton } from "./controls";
 import { drawTree } from "./drawTree";
 import { MarkdownProperties } from "./MarkdownProperties";
 import { MoreMenu } from "./MoreMenu";
 import { Pane } from "./Pane";
-import { useProgressive, type Prepare } from "./progressive";
+import { type Prepare, useProgressive } from "./progressive";
 import { markdownTops, trackSkipped } from "./tops";
 import { NONE, useSelected } from "./useSelected";
 

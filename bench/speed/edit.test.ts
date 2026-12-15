@@ -2,11 +2,9 @@
  *  the press to the frame painted after it. The book is whatever PDF is at
  *  `.vitest/bench/book.pdf`; README.md says how to run it and read it. */
 
-import { beforeAll, expect, test } from "vitest";
-import { commands, page } from "vitest/browser";
-import { createRoot } from "react-dom/client";
 import { act, createElement } from "react";
-import { RouterProvider, createMemoryRouter } from "react-router";
+import { createRoot } from "react-dom/client";
+import { createMemoryRouter, RouterProvider } from "react-router";
 import { blocksById } from "src/lib/analysis";
 import {
   actOnSelection,
@@ -19,11 +17,13 @@ import {
   undoEdit,
 } from "src/lib/editing";
 import { emit } from "src/lib/emit";
-import { repeatedLines } from "src/lib/furniture";
 import { engine } from "src/lib/engine";
-import { useEditor, type Reading } from "src/lib/store";
+import { repeatedLines } from "src/lib/furniture";
+import { type Reading, useEditor } from "src/lib/store";
 import { assetsPrefix } from "src/lib/workspace";
 import Editor from "src/routes/Editor";
+import { beforeAll, expect, test } from "vitest";
+import { commands, page } from "vitest/browser";
 import "src/index.css";
 
 declare const __BENCH__: { rev: string; build: "production" | "dev" };

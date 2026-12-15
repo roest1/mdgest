@@ -24,6 +24,10 @@
  * `guarded`, which makes the same promise to other tabs.
  */
 
+import { type Analysis, parseAnalysis } from "./analysis";
+import { type Edits, parseEdits } from "./edits";
+import { emit } from "./emit";
+import { bare } from "./exchange";
 import {
   MAX_DROP,
   MAX_ENTRIES,
@@ -31,10 +35,6 @@ import {
   MAX_MANIFEST,
   RESERVE,
 } from "./limits";
-import { parseAnalysis, type Analysis } from "./analysis";
-import { parseEdits, type Edits } from "./edits";
-import { emit } from "./emit";
-import { bare } from "./exchange";
 import * as opfs from "./opfs";
 import type {
   Candidate,
@@ -55,9 +55,6 @@ import {
 } from "./upload";
 import { few, human, messageOf, plural } from "./words";
 import {
-  FIGURE_NAME,
-  MANIFEST,
-  SOURCES,
   assetsDir,
   assetsPrefix,
   byCodeUnit,
@@ -68,15 +65,18 @@ import {
   docIdFor,
   emptyManifest,
   exportedName,
+  FIGURE_NAME,
   isDocId,
+  MANIFEST,
+  type Manifest,
   markdownPath,
   parseManifest,
-  renameStem,
   renamedId,
+  renameStem,
+  SOURCES,
   sourcePath,
   stem,
   WORKSPACE_ID,
-  type Manifest,
 } from "./workspace";
 
 /** A candidate and its bytes: a blob for what was dropped, and none for

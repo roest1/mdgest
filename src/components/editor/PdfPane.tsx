@@ -14,36 +14,36 @@ import type { Block, Box, Line } from "src/lib/analysis";
 import { ensureRead, readDone } from "src/lib/convert";
 import type { Placed } from "src/lib/emit";
 import { engine } from "src/lib/engine";
-import { modifiers, offBlocks } from "src/lib/selection";
-import { useEditor, type Boxes } from "src/lib/store";
-import { attachSync, invalidateSync, scrollFor } from "src/lib/scrollsync";
 import {
-  openPdf,
-  readOutline,
-  readProperties,
-  resolve,
-  targetTop,
   type OutlineNode,
+  openPdf,
   type PDFDocumentProxy,
   type PDFPageProxy,
   type Properties,
+  readOutline,
+  readProperties,
+  resolve,
   type Target,
+  targetTop,
 } from "src/lib/pdf";
+import { attachSync, invalidateSync, scrollFor } from "src/lib/scrollsync";
+import { modifiers, offBlocks } from "src/lib/selection";
+import { type Boxes, useEditor } from "src/lib/store";
 import { human, messageOf } from "src/lib/words";
 import { sourcePath } from "src/lib/workspace";
-import { iconButton } from "./controls";
-import { ACTIONS_OUT, pageTops, swept } from "./blocks";
-import { FOOT, GAP, inView, layout, PAD, rowLeft, type Row } from "./column";
-import { MoreMenu } from "./MoreMenu";
 import { BlockActions } from "./BlockActions";
+import { ACTIONS_OUT, pageTops, swept } from "./blocks";
+import { FOOT, GAP, inView, layout, PAD, type Row, rowLeft } from "./column";
+import { iconButton } from "./controls";
+import { MoreMenu } from "./MoreMenu";
 import { PageBlocks } from "./PageBlocks";
 import { PageCanvas } from "./PageCanvas";
 import { Pane } from "./Pane";
 import {
   PdfSidebar,
   SidebarFrame,
-  THUMB_WIDTH,
   type SidebarView,
+  THUMB_WIDTH,
 } from "./PdfSidebar";
 import { PropertiesDialog, type PropertyGroups } from "./PropertiesDialog";
 import { Snapshots } from "./snapshots";

@@ -7,8 +7,8 @@
  * the joins; and the undo and redo stacks. Any other key is kept as it came,
  * so a field a newer build writes survives an older build's rewrite. */
 
-import { ROLES, type Block, type Role } from "./analysis";
-import { CHOICES, FURNITURE, type Choice, type Furniture } from "./furniture";
+import { type Block, ROLES, type Role } from "./analysis";
+import { CHOICES, type Choice, FURNITURE, type Furniture } from "./furniture";
 import { isRecord } from "./workspace";
 
 /** The shape of `edits.json`. Bumped when a field changes meaning, with a

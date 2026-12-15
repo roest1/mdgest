@@ -1,4 +1,4 @@
-import { useEffect, type RefObject } from "react";
+import { type RefObject, useEffect } from "react";
 
 /** Close an open menu the two ways every menu closes: any press outside
  *  `root`, or Escape. `setOpen` is the state setter, which React keeps

@@ -1,4 +1,4 @@
-import { useLayoutEffect, useState, type RefObject } from "react";
+import { type RefObject, useLayoutEffect, useState } from "react";
 
 /** How far `inner` hangs below the bottom edge of `outer`, in px; 0 when it
  * does not, or when either is unmounted.

@@ -23,20 +23,20 @@ import { keptDir, outDir } from "./cache.ts";
 import { coverage, tallies } from "./coverage.ts";
 import { fetchData } from "./fetch.ts";
 import * as frBench from "./fr-bench/adapter.ts";
-import { BENCHMARKS, benchmark, type Benchmark } from "./manifest.ts";
+import { BENCHMARKS, type Benchmark, benchmark } from "./manifest.ts";
 import * as olmocr from "./olmocr/adapter.ts";
 import * as omnidocbench from "./omnidocbench/adapter.ts";
 import * as readoc from "./readoc/adapter.ts";
 import {
   append,
+  type KeptRun,
   line,
   show,
-  tree,
-  type KeptRun,
   type Tree,
+  tree,
 } from "./results.ts";
 import { makeSplit, storedSplit } from "./split.ts";
-import { mdgest, tool, type Conversion, type Tool } from "./tools.ts";
+import { type Conversion, mdgest, type Tool, tool } from "./tools.ts";
 
 const ADAPTERS: Record<string, Adapter> = {
   olmocr,

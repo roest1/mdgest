@@ -1,6 +1,6 @@
-import { playwright } from "@vitest/browser-playwright";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, resolve, sep } from "node:path";
+import { playwright } from "@vitest/browser-playwright";
 import { defineConfig, mergeConfig, type Plugin } from "vitest/config";
 import app from "../../vite.config.ts";
 import type { Job } from "./job.ts";

@@ -4,13 +4,13 @@
  *  figures into a canvas and pdf.js parses in a worker. */
 
 import { version } from "pdfjs-dist";
-import { describe, expect, test } from "vitest";
 import { READ_WITH } from "src/lib/analysis";
 import { emit } from "src/lib/emit";
 import { fidelity } from "src/lib/fidelity";
 import { openPdf } from "src/lib/pdf";
 import { readPage } from "src/lib/read";
-import { structure, type ReadPage } from "src/lib/structure";
+import { type ReadPage, structure } from "src/lib/structure";
+import { describe, expect, test } from "vitest";
 import { cases } from "./cases";
 import { summarize } from "./cases/case";
 import { buildPdf, Pen } from "./fixtures/pdf";

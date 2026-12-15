@@ -1,7 +1,7 @@
 /** A listing folded into a tree the way a file manager draws one. */
 
-import { describe, expect, test } from "vitest";
 import { buildTree, type Entry, type TreeNode } from "src/lib/tree";
+import { describe, expect, test } from "vitest";
 
 const pdf = (path: string, rest: Partial<Entry> = {}): Entry => ({
   path,

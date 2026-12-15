@@ -11,18 +11,18 @@ import ReactMarkdown, {
   type ExtraProps,
 } from "react-markdown";
 import remarkGfm from "remark-gfm";
-import { afterEach, describe, expect, test } from "vitest";
 import { markdownTops } from "src/components/editor/tops";
 import {
   ANALYSIS_FORMAT,
-  READER,
   type Analysis,
   type Block,
+  READER,
 } from "src/lib/analysis";
 import { blankEdits } from "src/lib/edits";
 import { emit, type SourceLine } from "src/lib/emit";
 import { pieces } from "src/lib/pieces";
 import { attachSync, invalidateSync } from "src/lib/scrollsync";
+import { afterEach, describe, expect, test } from "vitest";
 
 const DOC = "sync-test";
 const VIEW = 400;

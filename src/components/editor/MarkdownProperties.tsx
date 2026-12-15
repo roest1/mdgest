@@ -1,10 +1,10 @@
 import { useEffect, useMemo, useState } from "react";
-import { engine } from "src/lib/engine";
 import type { Markdown } from "src/lib/emit";
+import { engine } from "src/lib/engine";
 import { measure } from "src/lib/measure";
 import type { Piece } from "src/lib/pieces";
-import { markdownPath } from "src/lib/workspace";
 import { human, plural } from "src/lib/words";
+import { markdownPath } from "src/lib/workspace";
 import { PropertiesDialog, type PropertyGroups } from "./PropertiesDialog";
 
 /** The markdown's Document properties: its text as it now stands,

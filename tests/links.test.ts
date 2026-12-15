@@ -7,20 +7,20 @@
  * `bench/links`'s. */
 
 import GithubSlugger from "github-slugger";
-import { expect, test } from "vitest";
 import {
   ANALYSIS_FORMAT,
-  READER,
   type Analysis,
   type Block,
   type Box,
   type Destination,
   type Page,
+  READER,
   type Role,
 } from "src/lib/analysis";
-import { blankEdits, type BlockEdit, type Edits } from "src/lib/edits";
+import { type BlockEdit, blankEdits, type Edits } from "src/lib/edits";
 import { emit } from "src/lib/emit";
 import { landingOn, Slugger, slugOf } from "src/lib/links";
+import { expect, test } from "vitest";
 
 test("a heading's id is the one GitHub's own slugger gives it, repeats numbered on", () => {
   const titles = [
