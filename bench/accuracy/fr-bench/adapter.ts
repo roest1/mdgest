@@ -133,7 +133,11 @@ export async function score(
   );
   await writeFile(
     join(work, "scorer.txt"),
-    python(PROJECT, [fileURLToPath(new URL("score.py", import.meta.url)), job]),
+    python(
+      PROJECT,
+      [fileURLToPath(new URL("score.py", import.meta.url)), job],
+      { write: [work] },
+    ),
   );
   const { metrics, categories, refused, verdicts } = JSON.parse(
     await readFile(join(work, "summary.json"), "utf8"),

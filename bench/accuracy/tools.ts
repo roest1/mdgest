@@ -12,7 +12,7 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { availableParallelism } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { outDir } from "./cache.ts";
+import { MODELS, outDir } from "./cache.ts";
 import {
   stem,
   type FileRun,
@@ -21,7 +21,7 @@ import {
   type PeerRun,
 } from "./job.ts";
 import { revisionOf, type Benchmark } from "./manifest.ts";
-import { installed, python } from "./python.ts";
+import { installed, python, setUp } from "./python.ts";
 
 const ROOT = fileURLToPath(new URL("../..", import.meta.url));
 
@@ -260,8 +260,15 @@ function poppler(): string {
  *  `version` asks the peer what it is before anything kept is believed:
  *  the package of its own name in its environment, unless it is not a
  *  package at all, as the system's `pdftotext` is not, which no lock
- *  pins. */
-function peer(name: string, version?: () => string): Tool {
+ *  pins.
+ *
+ *  `models` is Python that has the peer download the models it reads with,
+ *  run beside its `convert.py` once for each version of it. It is done
+ *  before the peer is given a document, because then it has no network. */
+function peer(
+  name: string,
+  { version, models }: { version?: () => string; models?: string } = {},
+): Tool {
   const project = `tools/${name}`;
   const file = (path: string) =>
     fileURLToPath(new URL(`${project}/${path}`, import.meta.url));
@@ -291,6 +298,22 @@ function peer(name: string, version?: () => string): Tool {
       }
       const todo = files.filter((f) => !kept?.files[f]);
       if (todo.length) {
+        if (models) {
+          const have = join(MODELS, `${name}-${now}`);
+          if (!existsSync(have)) {
+            console.log(`${name}: fetching its models`);
+            setUp(
+              project,
+              [
+                "-c",
+                `import sys; sys.path.insert(0, sys.argv[1])\n${models}`,
+                file("."),
+              ],
+              { HF_HOME: MODELS },
+            );
+            await writeFile(have, "");
+          }
+        }
         console.log(`${name}: converting ${todo.length} PDFs`);
         const job = await writeJob(out, {
           pdfs,
@@ -298,7 +321,11 @@ function peer(name: string, version?: () => string): Tool {
           files: todo,
           run: "run.json",
         });
-        python(project, [file("convert.py"), job], true);
+        python(project, [file("convert.py"), job], {
+          show: true,
+          write: [out],
+          env: { HF_HOME: MODELS, HF_HUB_OFFLINE: "1" },
+        });
         const run = JSON.parse(
           await readFile(join(out, "run.json"), "utf8"),
         ) as PeerRun;
@@ -323,8 +350,11 @@ export const TOOLS: Tool[] = [
   mdgest,
   peer("pymupdf4llm"),
   peer("markitdown"),
-  peer("docling"),
-  peer("pdftotext", poppler),
+  peer("docling", {
+    models:
+      "import convert; convert.converter.initialize_pipeline(convert.InputFormat.PDF)",
+  }),
+  peer("pdftotext", { version: poppler }),
 ];
 
 export function tool(name: string): Tool {
