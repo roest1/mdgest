@@ -139,11 +139,15 @@ export async function score(
   // Run in its folder: the evaluator writes to `./result`.
   await writeFile(
     join(work, "scorer.txt"),
-    await pythonBeside(PROJECT, [
-      "-c",
-      "import os, sys; os.chdir(sys.argv[1]); from src.cli import main; main(['--config', 'config.yaml'])",
-      work,
-    ]),
+    await pythonBeside(
+      PROJECT,
+      [
+        "-c",
+        "import os, sys; os.chdir(sys.argv[1]); from src.cli import main; main(['--config', 'config.yaml'])",
+        work,
+      ],
+      { write: [work] },
+    ),
   );
   const result = JSON.parse(
     await readFile(

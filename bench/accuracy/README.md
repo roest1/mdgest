@@ -22,7 +22,8 @@ bun run bench:accuracy all                                   # every benchmark i
 | `readoc`       | 2,233 whole documents, about 20,000 pages                 | READoc's evaluation suite, against the markdown each was made from    |
 | `omnidocbench` | 981 single pages, the ones OmniDocBench published as PDFs | OmniDocBench's evaluator, against v1.6's ground truth for those pages |
 
-It needs [uv](https://docs.astral.sh/uv/), the Pythons the scorers and peers
+It runs on Linux, and needs [bubblewrap](#the-box),
+[uv](https://docs.astral.sh/uv/), the Pythons the scorers and peers
 are pinned to (3.13 for olmOCR-bench's scorer, which does not start on 3.14;
 3.11 for OmniDocBench's, the newest it allows; 3.14 for the rest), and the Chromium `bun run test` already uses. The first run of a benchmark
 fetches its data (about 350 MB each, and 1.8 GB for READoc, which unpacks
@@ -66,6 +67,27 @@ its "present" tests, and an empty one fails them. pdftotext writes that
 line break for every page it finds no text on, which was worth 456 tests to
 it. The same match also passes a page whose whole output is a few
 characters found in the test's text; that is the scorer's, and is left.
+
+## The box
+
+The scorers and peers are old on purpose: they stay at the versions their
+published results were made with, so `uv.lock` holds packages with known
+holes, and they are not updated for an advisory. What they read is PDFs
+strangers wrote. The data cannot change under us, since the manifest pins it
+and `fetch.ts` checks it, but a pin does not say a file was safe to begin with.
+
+So all of that Python runs in [bubblewrap](https://github.com/containers/bubblewrap)
+(`box.ts`), with no network, none of your environment variables, no home
+folder, and nothing it can write but the folder its answer goes in. Where
+bubblewrap is missing, nothing runs.
+
+Downloads are steps of their own (`setUp` in `python.ts`): they have the
+network and are never given a document. A package that fetches something when
+it first needs it fails in the box, and wants a step there. Never move a
+document's reading out of the box to fix that.
+
+mdgest's own converter is not in it: it is JavaScript in Chromium, on the
+packages `bun.lock` pins, which `bun audit` checks in CI.
 
 ## The two numbers
 
@@ -230,10 +252,11 @@ between readers of the text layer, on the same pages. What every peer's
 | `convert.run.ts`, `job.ts`   | the converter, in the browser, and what it is asked for                 | yes        |
 | `tools.ts`, `tools/<name>/`  | mdgest and the peers as converters                                      | yes        |
 | `split.ts`                   | the text-layer split                                                    | yes        |
+| `python.ts`, `box.ts`        | the scorers' and peers' Python, and the box it runs in                  | yes        |
 | `adapter.ts`, `<benchmark>/` | what a benchmark must say for itself; its adapter and its scorer's pins | yes        |
 | `results/`                   | the history, and each benchmark's split                                 | yes        |
 | `report.ts`, `out/`          | the review report, and where it is written                              | no, `out/` |
-| `~/.cache/mdgest-bench/`     | datasets, converted markdown, scorer environments                       | no         |
+| `~/.cache/mdgest-bench/`     | datasets, converted markdown, scorer environments, peers' models        | no         |
 
 In the cache, `work/<benchmark>/<tool>/<set>/` is the folder the scorer was
 last given, with `scorer.txt`, everything it printed: each failed test and

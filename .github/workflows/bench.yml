@@ -44,6 +44,13 @@ jobs:
       # The converter reads in Chromium, the one the tests use.
       - run: bunx playwright install --with-deps chromium
 
+      # The scorers and peers run in bubblewrap (bench/accuracy/box.ts). Ubuntu
+      # keeps an unprivileged program from making the namespaces it is built on.
+      - name: bubblewrap
+        run: |
+          sudo apt-get update && sudo apt-get install -y bubblewrap
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+
       - name: pdftotext
         if: inputs.tool == 'pdftotext'
         run: sudo apt-get update && sudo apt-get install -y poppler-utils
