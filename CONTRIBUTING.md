@@ -57,6 +57,34 @@ on any known advisory in the packages.
 None of these reach the browser. What runs there is the
 [tech stack in the README](README.md#tech-stack).
 
+### What a claim may say
+
+The README, the landing page's guarantees and a benchmark score promise what
+the tests hold, and nothing more. The fidelity check (`src/lib/fidelity.ts`)
+proves the markdown carries every letter and digit its pages print; it does
+not prove a heading was read as a heading. A sentence that implies more
+coverage than the code has is a bug, in the docs or in the code.
+
+### What a fixture may hold
+
+Every page in `tests/` is drawn by `pdf-lib` from text written for it.
+Nothing from a real document anyone else owns is committed here, ever: the
+repository is public, and "just for a test" does not survive being wrong
+about that once. The benchmarks' corpora are fetched into
+`~/.cache/mdgest-bench/` and stay there.
+
+A case is named for what its markdown must hold, not for the function it
+runs: `style-partial`, whose `about` says emphasis is all or nothing.
+
+### Commits
+
+The title is `area: what is now true`. The area is the part of mdgest it
+touches, in lowercase (`reader`, `emit`, `edits`, `bench`); the rest states
+what holds once it lands, not a command:
+`emit: a hidden block is a comment, a deleted one nothing`. The body says, in
+prose, why it matters and what it cost. A change that departs from an earlier
+decision says so, and why: the log is the one place that reasoning lives.
+
 ## Build
 
 ```bash
