@@ -65,9 +65,8 @@ const QA = [
   {
     q: "Why not just convert the whole thing in one go?",
     a: `Because no converter gets every page right. Here
-      every block is numbered on the page and in the markdown, you fix what
-      needs fixing, and documents in the same folder learn from the ones you
-      have already finished.`,
+      every block is numbered on the page and in the markdown, and you fix
+      what needs fixing.`,
   },
   {
     q: "Which browsers?",
