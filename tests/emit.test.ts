@@ -215,8 +215,22 @@ test("a printed address links to the address printed: nothing inside it is escap
       "https://example.com/a_b and http://example.com/c_d",
       ["https://example.com/a_b", "http://example.com/c_d"],
     ],
+    // One ends at `](`: what follows is words again.
+    [
+      "[https://example.com/a_b](c) *d*",
+      "\\[https://example.com/a_b](c) \\*d\\*",
+      ["https://example.com/a_b"],
+    ],
     // Not where GFM would start one: escaped as any words are.
     ["awww.example.com/*a*", "awww.example.com/\\*a\\*", []],
+    // Nor where GFM links none, a `_` in the last two parts of the host: the
+    // host is left as printed, and what is after it is words.
+    ["http://my_host/[a](*b*)", "http://my_host/\\[a\\](\\*b\\*)", []],
+    [
+      "https://a_b.example.com/c_d",
+      "https://a_b.example.com/c_d",
+      ["https://a_b.example.com/c_d"],
+    ],
   ];
   for (const [text, line, goes] of printed) {
     const md = emit(

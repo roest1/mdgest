@@ -159,10 +159,27 @@ class Counters {
 }
 
 /** A web address as the page prints it, which GFM links by itself: from its
- *  `http://`, `https://` or `www.` to a space or a `<`, where GFM ends one,
- *  and starting only where GFM starts one. */
+ *  `http://`, `https://` or `www.` to a space, a `<` or the `]` of a `](` or
+ *  `][`, where GFM ends one, and starting only where GFM starts one. */
 const PRINTED_URL =
-  /(?:(?<![a-z])https?:\/\/|(?<![^\s(*_~[\]])www\.)[\p{L}\p{N}][^\s<]*/giu;
+  /(?:(?<![a-z])https?:\/\/|(?<![^\s(*_~[\]])www\.)[\p{L}\p{N}](?:(?!\][[(])[^\s<])*\]?/giu;
+
+/** An address up to the end of its host, and the host: letters, digits,
+ *  `.`, `_` and `-`. */
+const HOST = /^(?:https?:\/\/)?((?:[^\s\p{P}\p{S}]|[._-])+)/iu;
+
+/** How much of `url` to leave as printed: all of it, unless GFM leaves it as
+ *  words, as it does one with a `_` in either of the last two parts of its
+ *  host. Markup after such a host is markup, so only the host is left, where
+ *  a `_` inside a word is no markup and an escaped one would end the host
+ *  and make a link of what is before it. One at the edge of a word could be
+ *  markup, and then nothing is left. */
+function asPrinted(url: string): string {
+  const [start, host] = HOST.exec(url) ?? [url, ""];
+  const last = host.split(".").slice(-2);
+  if (!last.some((part) => part.includes("_"))) return url;
+  return /(?:^|[.-])_|_(?:[.-]|$)/.test(host) ? "" : start;
+}
 
 /** `escapeText` for text no link is around, where a printed address links
  *  itself. GFM reads one as it stands, backslashes and all, so an escape
@@ -170,7 +187,9 @@ const PRINTED_URL =
 function escapeAround(text: string): string {
   let out = "";
   let at = 0;
-  for (const { 0: url, index } of text.matchAll(PRINTED_URL)) {
+  for (const { 0: found, index } of text.matchAll(PRINTED_URL)) {
+    const url = asPrinted(found);
+    if (!url) continue;
     out += escapeText(text.slice(at, index), at === 0) + url;
     at = index + url.length;
   }
