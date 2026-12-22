@@ -158,6 +158,44 @@ class Counters {
   }
 }
 
+/** A web address as the page prints it, which GFM links by itself: from its
+ *  `http://`, `https://` or `www.` to a space, a `<` or the `]` of a `](` or
+ *  `][`, where GFM ends one, and starting only where GFM starts one. */
+const PRINTED_URL =
+  /(?:(?<![a-z])https?:\/\/|(?<![^\s(*_~[\]])www\.)[\p{L}\p{N}](?:(?!\][[(])[^\s<])*\]?/giu;
+
+/** An address up to the end of its host, and the host: letters, digits,
+ *  `.`, `_` and `-`. */
+const HOST = /^(?:https?:\/\/)?((?:[^\s\p{P}\p{S}]|[._-])+)/iu;
+
+/** How much of `url` to leave as printed: all of it, unless GFM leaves it as
+ *  words, as it does one with a `_` in either of the last two parts of its
+ *  host. Markup after such a host is markup, so only the host is left, where
+ *  a `_` inside a word is no markup and an escaped one would end the host
+ *  and make a link of what is before it. One at the edge of a word could be
+ *  markup, and then nothing is left. */
+function asPrinted(url: string): string {
+  const [start, host] = HOST.exec(url) ?? [url, ""];
+  const last = host.split(".").slice(-2);
+  if (!last.some((part) => part.includes("_"))) return url;
+  return /(?:^|[.-])_|_(?:[.-]|$)/.test(host) ? "" : start;
+}
+
+/** `escapeText` for text no link is around, where a printed address links
+ *  itself. GFM reads one as it stands, backslashes and all, so an escape
+ *  inside it goes into the address: `a\_b` is a page that is not there. */
+function escapeAround(text: string): string {
+  let out = "";
+  let at = 0;
+  for (const { 0: found, index } of text.matchAll(PRINTED_URL)) {
+    const url = asPrinted(found);
+    if (!url) continue;
+    out += escapeText(text.slice(at, index), at === 0) + url;
+    at = index + url.length;
+  }
+  return out + escapeText(text.slice(at), at === 0);
+}
+
 /** The text with the characters that would read as markup escaped: what
  *  the page printed is what the pane should show, so a paragraph of `---`
  *  or `2024.` stays those characters rather than becoming a rule or a
@@ -166,10 +204,13 @@ class Counters {
  *
  *  A number opens a list only with a space after its `.` or `)`, or
  *  nothing: `2024.` and `1. Pumps` do, `1.1 What` and `3.14` do not, and
- *  a section number is left as printed. */
-function escapeText(text: string): string {
-  return text
-    .replace(/[\\`*_[\]<&~]/g, "\\$&")
+ *  a section number is left as printed.
+ *
+ *  `opens` is whether `text` opens its line. */
+function escapeText(text: string, opens = true): string {
+  const escaped = text.replace(/[\\`*_[\]<&~]/g, "\\$&");
+  if (!opens) return escaped;
+  return escaped
     .replace(/^([#>+-])/, "\\$1")
     .replace(/^(\d{1,9})([.)])(?=[ \t]|$)/, "$1\\$2");
 }
@@ -191,7 +232,7 @@ function linkTarget(url: string): string {
 function inline(block: Block, goes?: string | null): string {
   let text = block.text.trim();
   if (!text) return text;
-  text = escapeText(text);
+  text = block.href || goes ? escapeText(text) : escapeAround(text);
   // A heading's own words ending in ` #` would read as the `#`s that may
   // close one, and be dropped.
   if (block.role === "heading") text = text.replace(/(\s)(#+)$/, "$1\\$2");
