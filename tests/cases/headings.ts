@@ -2,9 +2,10 @@
  *
  * A heading is a line set at 1.1 × the body size or larger, or bold at body
  * size without closing punctuation -- unless over 35% of the document is
- * bold, when bold is the body face and says nothing. Levels come from size
- * alone, document-wide: larger is higher, sizes within 8% are one level,
- * and nothing goes deeper than h4. */
+ * bold, when bold is the body face and says nothing. One numbered `1.` is a
+ * heading too, unless it ends a sentence or stands next to another. Levels
+ * come from size alone, document-wide: larger is higher, sizes within 8% are
+ * one level, and nothing goes deeper than h4. */
 
 import type { Case } from "./case";
 import { Flow, joined, prose, X } from "./text";
@@ -270,6 +271,98 @@ export const headings: Case[] = [
     blocks: [
       "h1 Pump Maintenance Manual for Facility Engineering Staff",
       `p ${joined(prose(3, 0))}`,
+    ],
+  },
+  {
+    name: "headings-numbered",
+    about:
+      "A section's title numbered `1.` is a heading and keeps its number, set larger than the body or bold at its size.",
+    pages: [
+      (pen) =>
+        new Flow(pen)
+          .heading("1. Introduction", 14)
+          .para(prose(3, 0))
+          .heading("2. Inspection Schedule", 14)
+          .para(prose(3, 3))
+          .heading("3. Records", 10, "bold")
+          .para(prose(3, 6)),
+    ],
+    blocks: [
+      "h1 1. Introduction",
+      `p ${joined(prose(3, 0))}`,
+      "h1 2. Inspection Schedule",
+      `p ${joined(prose(3, 3))}`,
+      "h2 3. Records",
+      `p ${joined(prose(3, 6))}`,
+    ],
+    markdown: [
+      "# 1. Introduction",
+      "",
+      joined(prose(3, 0)),
+      "",
+      "# 2. Inspection Schedule",
+      "",
+      joined(prose(3, 3)),
+      "",
+      "## 3. Records",
+      "",
+      joined(prose(3, 6)),
+      "",
+    ].join("\n"),
+  },
+  {
+    name: "headings-numbered-subsection",
+    about:
+      "`1.1` straight under `1.`, in the same type and as close as a wrapped line, is a heading of its own; a second line with no number is more of the first.",
+    pages: [
+      (pen) => {
+        pen.lines(X, 100, ["1. Pumps", "1.1 Seals"], { size: 14, leading: 17 });
+        pen.lines(X, 140, prose(3, 0));
+        pen.lines(X, 200, ["2. Records Kept by", "the Facility"], {
+          size: 14,
+          leading: 17,
+        });
+        pen.lines(X, 240, prose(3, 3));
+      },
+    ],
+    blocks: [
+      "h1 1. Pumps",
+      "h1 1.1 Seals",
+      `p ${joined(prose(3, 0))}`,
+      "h1 2. Records Kept by the Facility",
+      `p ${joined(prose(3, 3))}`,
+    ],
+  },
+  {
+    name: "headings-numbered-items",
+    about:
+      "Numbered lines set large are items, not headings, when they stand next to one another, end as a sentence does, or are numbered `1)` or `(1)`.",
+    pages: [
+      (pen) => {
+        pen.lines(X, 100, ["1. Grease", "2. Gaskets", "3. Seals"], {
+          size: 14,
+          leading: 17,
+        });
+        pen.lines(X, 170, prose(3, 0));
+        pen.text(X, 230, "4. Close the valve.", { size: 14 });
+        pen.lines(X, 250, prose(3, 3));
+        pen.text(X, 310, "(5) Bearings", { size: 14 });
+        pen.lines(X, 330, prose(3, 6));
+        pen.text(X, 390, "6) Couplings", { size: 14 });
+        pen.lines(X, 410, prose(3, 1));
+      },
+    ],
+    blocks: [
+      "numbered 1. Grease",
+      "numbered 2. Gaskets",
+      "numbered 3. Seals",
+      `p ${joined(prose(3, 0))}`,
+      "numbered 4. Close the valve.",
+      `p ${joined(prose(3, 3))}`,
+      "numbered (5) Bearings",
+      `p ${joined(prose(3, 6))}`,
+      "numbered 6) Couplings",
+      `p ${joined(prose(3, 1))}`,
     ],
   },
 ];
