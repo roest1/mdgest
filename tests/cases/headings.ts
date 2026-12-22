@@ -365,4 +365,48 @@ export const headings: Case[] = [
       `p ${joined(prose(3, 1))}`,
     ],
   },
+  {
+    name: "headings-numbered-wrapped",
+    about:
+      "A numbered line set large or bold is an item, whole, when it goes on to a line that ends as a sentence does.",
+    pages: [
+      (pen) => {
+        pen.lines(X, 100, ["1. The operator keeps", "a log of repairs."], {
+          size: 14,
+          leading: 17,
+        });
+        pen.lines(X, 140, prose(3, 0));
+        pen.lines(X, 200, ["2. The operator keeps", "a record of seals."], {
+          face: "bold",
+        });
+        pen.lines(X, 240, prose(3, 3));
+      },
+    ],
+    blocks: [
+      "numbered 1. The operator keeps a log of repairs.",
+      `p ${joined(prose(3, 0))}`,
+      "numbered 2. The operator keeps a record of seals.",
+      `p ${joined(prose(3, 3))}`,
+    ],
+  },
+  {
+    name: "headings-numbered-items-mixed",
+    about:
+      "A numbered line next to one that ends as a sentence does is an item as it is.",
+    pages: [
+      (pen) => {
+        pen.lines(X, 100, ["1. Grease", "2. Close the valve.", "3. Seals"], {
+          size: 14,
+          leading: 17,
+        });
+        pen.lines(X, 170, prose(3, 0));
+      },
+    ],
+    blocks: [
+      "numbered 1. Grease",
+      "numbered 2. Close the valve.",
+      "numbered 3. Seals",
+      `p ${joined(prose(3, 0))}`,
+    ],
+  },
 ];
