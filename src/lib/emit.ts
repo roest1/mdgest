@@ -195,6 +195,9 @@ function inline(block: Block, goes?: string | null): string {
   // A heading's own words ending in ` #` would read as the `#`s that may
   // close one, and be dropped.
   if (block.role === "heading") text = text.replace(/(\s)(#+)$/, "$1\\$2");
+  // After a heading's `#`s a number opens no list, so its dot needs no
+  // escape: `## 1. Pumps`.
+  if (block.role === "heading") text = text.replace(/^(\d+)\\(?=[.)])/, "$1");
   if (block.href) text = `[${text}](${linkTarget(block.href)})`;
   else if (goes) text = `[${text}](#${linkTarget(goes)})`;
   if (block.role === "heading") return text;
