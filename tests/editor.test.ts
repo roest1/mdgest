@@ -1068,7 +1068,11 @@ test("scrolling either pane takes the other to the same place", async () => {
   await expect.poll(() => md.scrollTop, settle).toBeCloseTo(room(md), 0);
 }, 30_000);
 
-test("a link within the document goes to its heading in the markdown, and the pages follow", async () => {
+/** A click on a link within the document: as soon as it can be made, or
+ *  (`skipped`) once all the pages are drawn and the browser skips the one
+ *  linked to for being far off screen, so that where its heading is is an
+ *  estimate until the pane gets there. */
+const followsLink = (skipped: boolean) => async () => {
   // A contents page, then forty sections: the one linked to is far past
   // what the pane draws first.
   const count = 40;
@@ -1104,7 +1108,18 @@ test("a link within the document goes to its heading in the markdown, and the pa
   // Within this document: no browser tab of its own.
   await expect.element(link).toHaveAttribute("href", "#section-30");
   await expect.element(link).not.toHaveAttribute("target");
-  await link.click();
+  if (skipped) {
+    await expect
+      .poll(() => document.querySelectorAll("[data-wait]").length, settle)
+      .toBe(0);
+    // The browser says what it skips in the frames after, not at once.
+    await new Promise((done) => setTimeout(done, 250));
+    // Clicked from here and then left alone until the jump is over: with
+    // Playwright's mouse and its queries in between, the heading was
+    // sometimes come to even by a jump that stops at the estimate.
+    (link.element() as HTMLElement).click();
+    await new Promise((done) => setTimeout(done, 1_000));
+  } else await link.click();
   const heading = page.getByRole("heading", {
     name: "Section 30",
     exact: true,
@@ -1122,8 +1137,29 @@ test("a link within the document goes to its heading in the markdown, and the pa
     .toBeLessThan(60);
   // The address the editor is at did not change, and the pages followed.
   expect(router!.state.location.hash).toBe("");
-  await onPage(31);
-}, 90_000);
+  // Asked of the page and not of the number the pane shows: the panes are
+  // lined up partway down the view, so the page before is still at its top.
+  await expect
+    .poll(() => {
+      const view = pdfScroller().getBoundingClientRect();
+      const at = document
+        .querySelector('[data-paper="31"]')
+        ?.getBoundingClientRect();
+      return at !== undefined && at.top < view.bottom && at.bottom > view.top;
+    }, settle)
+    .toBe(true);
+};
+
+test(
+  "a link within the document goes to its heading in the markdown, and the pages follow",
+  followsLink(false),
+  90_000,
+);
+test(
+  "a link to a page the browser is skipping goes to its heading all the same",
+  followsLink(true),
+  90_000,
+);
 
 test("a long document's markdown is there at once, and the rest drawn in while the panes keep in step", async () => {
   // Sixty pages are more than the pane draws in one go, so it draws the

@@ -1,0 +1,36 @@
+version: 2
+
+# Every PR here waits for a person: nothing in this repo merges one on its own.
+#
+# Dependabot opens no security PRs for bun, only these version PRs. The uv projects
+# under bench/accuracy are left out on purpose: each is a scorer or a peer pinned to
+# the version its published results were made with.
+#
+# The cooldown holds a release back for a week, by when a hijacked one has usually
+# been caught.
+
+updates:
+  - package-ecosystem: bun
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    groups:
+      # Majors stay out of the group, so each comes as a PR of its own. So does
+      # pdfjs-dist at any version: it is what reads a PDF, so a bump can change what
+      # every document turns into.
+      minor-and-patch:
+        patterns: ["*"]
+        exclude-patterns: ["pdfjs-dist"]
+        update-types: ["minor", "patch"]
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    cooldown:
+      default-days: 7
+    groups:
+      actions:
+        patterns: ["*"]

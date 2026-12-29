@@ -17,7 +17,8 @@
  *  named `average`. */
 
 import { execFileSync } from "node:child_process";
-import { existsSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { existsSync, readFileSync } from "node:fs";
 import {
   copyFile,
   mkdir,
@@ -31,7 +32,7 @@ import { dirname, join } from "node:path";
 import type { Input, Scored } from "../adapter.ts";
 import { envDir, scorerDir, workDir } from "../cache.ts";
 import type { Benchmark } from "../manifest.ts";
-import { python, pythonBeside } from "../python.ts";
+import { python, pythonBeside, setUp } from "../python.ts";
 import type { Quote } from "../split.ts";
 import { stem } from "../job.ts";
 
@@ -54,6 +55,11 @@ const TABLED = [
   "word_kt",
 ];
 
+/** The SHA-256 of NLTK's `wordnet.zip`, which it publishes under no
+ *  version. */
+const WORDNET =
+  "cbda5ea6eef7f36a97a43d4a75f85e07fccbb4f23657d27b4ccbc93e2646ab59";
+
 /** The archives unpacked: `<subset>/pdf/<id>.pdf` under `pdfs()`. */
 export const pdfs = (data: string) => join(data, "unpacked");
 const truth = (data: string, file: string) =>
@@ -65,14 +71,13 @@ export async function prepare(_: Benchmark, data: string): Promise<void> {
   const done = join(pdfs(data), ".unpacked");
   if (existsSync(done)) return;
   console.log("readoc: unpacking the archives");
+  await mkdir(pdfs(data), { recursive: true });
   for (const name of SUBSETS)
-    python(PROJECT, [
-      "-m",
-      "zipfile",
-      "-e",
-      join(data, `${name}.zip`),
-      pdfs(data),
-    ]);
+    python(
+      PROJECT,
+      ["-m", "zipfile", "-e", join(data, `${name}.zip`), pdfs(data)],
+      { write: [pdfs(data)] },
+    );
   await writeFile(done, "");
 }
 
@@ -166,8 +171,14 @@ function suite(b: Benchmark): Suite {
   // METEOR, which the suite works out beside its other text measures,
   // looks words up in WordNet; NLTK fetches it, once.
   const words = join(envDir(PROJECT), "nltk_data");
-  if (!existsSync(join(words, "corpora", "wordnet.zip")))
-    python(PROJECT, ["-m", "nltk.downloader", "-q", "-d", words, "wordnet"]);
+  const wordnet = join(words, "corpora", "wordnet.zip");
+  if (!existsSync(wordnet))
+    setUp(PROJECT, ["-m", "nltk.downloader", "-q", "-d", words, "wordnet"]);
+  const got = createHash("sha256").update(readFileSync(wordnet)).digest("hex");
+  if (got !== WORDNET)
+    throw new Error(
+      `${wordnet} is not the WordNet the history was scored with: its hash is ${got}`,
+    );
   const pandoc = python(PROJECT, [
     "-c",
     "import pypandoc; print(pypandoc.get_pandoc_path())",
@@ -175,7 +186,7 @@ function suite(b: Benchmark): Suite {
   return (ready = {
     scripts: join(dir, "src", "evaluation"),
     env: {
-      PATH: `${dirname(pandoc)}:${process.env.PATH}`,
+      PATH: `${dirname(pandoc)}:/usr/bin:/bin`,
       NLTK_DATA: words,
     },
     name: `${b.scorer.package} ${b.scorer.version}`,
@@ -224,7 +235,7 @@ export async function score(
           "--result_json",
           result,
         ],
-        env,
+        { write: [work], env },
       );
       const written = JSON.parse(await readFile(result, "utf8")) as Record<
         string,
