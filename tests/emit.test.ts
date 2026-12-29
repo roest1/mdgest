@@ -198,6 +198,70 @@ test("a number opening a paragraph is escaped only where it would open a list, a
   expect(shown.map((n) => textOf(n))).toEqual(printed);
 });
 
+test("a printed address links to the address printed: nothing inside it is escaped, and what is around it is", () => {
+  const printed: [text: string, line: string, goes: string[]][] = [
+    [
+      "See https://example.com/a_b?x=1&y=*2 for *all*.",
+      "See https://example.com/a_b?x=1&y=*2 for \\*all\\*.",
+      ["https://example.com/a_b?x=1&y=*2"],
+    ],
+    [
+      "[www.example.com/~pumps/a_b]",
+      "\\[www.example.com/~pumps/a_b]",
+      ["http://www.example.com/~pumps/a_b"],
+    ],
+    [
+      "https://example.com/a_b and http://example.com/c_d",
+      "https://example.com/a_b and http://example.com/c_d",
+      ["https://example.com/a_b", "http://example.com/c_d"],
+    ],
+    // One ends at `](`: what follows is words again.
+    [
+      "[https://example.com/a_b](c) *d*",
+      "\\[https://example.com/a_b](c) \\*d\\*",
+      ["https://example.com/a_b"],
+    ],
+    // Not where GFM would start one: escaped as any words are.
+    ["awww.example.com/*a*", "awww.example.com/\\*a\\*", []],
+    // Nor where GFM links none, a `_` in the last two parts of the host: the
+    // host is left as printed, and what is after it is words.
+    ["http://my_host/[a](*b*)", "http://my_host/\\[a\\](\\*b\\*)", []],
+    [
+      "https://a_b.example.com/c_d",
+      "https://a_b.example.com/c_d",
+      ["https://a_b.example.com/c_d"],
+    ],
+  ];
+  for (const [text, line, goes] of printed) {
+    const md = emit(
+      { ...doc, pages: [page(1, [block("p1b0", text)])] },
+      "doc.assets/",
+    );
+    expect(md.text).toBe(`${line}\n`);
+    const tree = toHast(md.text);
+    expect(tree.children.map(textOf).join("").trim()).toBe(text);
+    expect(tree.children.flatMap(linksIn)).toEqual(goes);
+  }
+});
+
+test("an address in a block that links is escaped, since GFM links none inside a link", () => {
+  const linked = {
+    ...block("p1b0", "https://example.com/a_b"),
+    href: "https://example.com/a_b",
+  };
+  const md = emit({ ...doc, pages: [page(1, [linked])] }, "doc.assets/");
+  expect(md.text).toBe(
+    "[https://example.com/a\\_b](https://example.com/a_b)\n",
+  );
+});
+
+/** Where each link in a hast node goes. */
+function linksIn(node: ElementContent | RootContent): string[] {
+  if (node.type !== "element") return [];
+  if (node.tagName === "a") return [String(node.properties.href)];
+  return node.children.flatMap(linksIn);
+}
+
 /** The text a hast node holds. */
 function textOf(node: ElementContent | RootContent): string {
   if (node.type === "text") return node.value;
