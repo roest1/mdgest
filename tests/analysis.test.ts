@@ -38,9 +38,10 @@ describe("parseAnalysis", () => {
     expect(a.pages).toHaveLength(1);
   });
 
-  test("an analysis from before the fields carried a reader or a body size is the first reader's", () => {
+  test("an analysis that carries no reader or body size is no reader's, so it is read again", () => {
     const a = parseAnalysis(stored({ reader: undefined, bodySize: undefined }));
-    expect(a.reader).toBe(1);
+    expect(a.reader).toBe(0);
+    expect(a.reader).not.toBe(READER);
     expect(a.bodySize).toBe(0);
   });
 

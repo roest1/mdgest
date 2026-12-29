@@ -39,23 +39,29 @@ export const ANALYSIS_FORMAT = 1;
  *  nor fix. */
 export const UNUSABLE_ANALYSIS = "UnusableAnalysis";
 
-/** Which reader made an analysis. Bumped by hand whenever a change to
- *  `read.ts` or `structure.ts` could move, merge or split a block, or
- *  change how many words one has, and on every pdf.js version change
- *  (`READ_WITH`): edits are keyed to block positions, and a cut to a count
- *  of a block's words, so edits made on one reader's blocks mean nothing
- *  on another's. An export carries each document's, and an import from
- *  another reader starts that document over. */
-export const READER = 6;
+/** Which reader made an analysis. Edits are keyed to block positions, and a
+ *  cut to a count of a block's words, so edits made on one reader's blocks
+ *  mean nothing on another's. An export carries each document's, and an
+ *  import from another reader starts that document over.
+ *
+ *  It is 1 until mdgest launches, whatever changes: nobody holds edits to
+ *  protect. A workspace kept through a reader change in development has to
+ *  be cleared by hand, since nothing says its reads are old.
+ *
+ *  From launch on, a release bumps it when a change to `read.ts` or
+ *  `structure.ts` could move, merge or split a block, or change how many
+ *  words one has, or when pdf.js changes version (`READ_WITH`). */
+export const READER = 1;
 
 /** The pdf.js `READER` was made with. pdf.js is part of the reader: an
  *  upgrade can change the text runs `read.ts` is given. A test fails when
- *  the installed pdf.js is not this one, and the fix is to bump `READER`
- *  and move this up together -- never this alone: nothing here can say
- *  whether blocks moved for embedded fonts or odd encodings, which the
- *  drawn test cases do not use. A needless bump costs only an older
- *  export's edits on import; once exports circulate, pin pdf.js and
- *  upgrade it on purpose rather than take every release as a bump. */
+ *  the installed pdf.js is not this one. Until launch the fix is to move
+ *  this up. From launch on it is to bump `READER` too, never this alone:
+ *  nothing here can say whether blocks moved for embedded fonts or odd
+ *  encodings, which the drawn test cases do not use. A needless bump costs
+ *  only an older export's edits on import; once exports circulate, pin
+ *  pdf.js and upgrade it on purpose rather than take every release as a
+ *  bump. */
 export const READ_WITH = "6.4.299";
 
 export interface Box {
@@ -204,7 +210,8 @@ export interface Page {
 
 export interface Analysis {
   format: typeof ANALYSIS_FORMAT;
-  /** The `READER` that made it. Analyses from before the field are 1's. */
+  /** The `READER` that made it; 0 where the file does not say, which is no
+   *  reader's, so the document is read again. */
   reader: number;
   pages: Page[];
   /** The document's body font size: the size most characters are set in. */
@@ -254,7 +261,7 @@ export function parseAnalysis(text: string): Analysis {
   }
   return {
     format: ANALYSIS_FORMAT,
-    reader: typeof reader === "number" ? reader : 1,
+    reader: typeof reader === "number" ? reader : 0,
     pages: pages as Page[],
     bodySize: typeof bodySize === "number" ? bodySize : 0,
   };
