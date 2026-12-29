@@ -87,6 +87,14 @@ const OTHER = Array.from({ length: 8 }, (_, i) =>
     : "Any gauge is checked yearly, and",
 );
 
+const PAIRS = [
+  ["Jagger", "23.0", "Karl", "32.3"],
+  ["Trego", "13.5", "Jagger", "22.7"],
+  ["Karl", "12.9", "Trego", "11.7"],
+  ["Ogallala", "7.5", "Dominator", "7.2"],
+  ["Dominator", "4.3", "Ogallala", "6.5"],
+];
+
 /** A list in two columns, the second starting further down. */
 const LISTED = [
   ["Apples"],
@@ -642,6 +650,42 @@ export const tables: Case[] = [
     blocks: [
       `table ${FLOWS.map((row) => row.join(" | ")).join(" / ")}`,
       `p ${joined(ARTICLE)}`,
+    ],
+  },
+  {
+    name: "tables-caption-under-the-rule",
+    about:
+      "A caption between a table's first rule and its heading is above the table, and not its first row.",
+    pages: [
+      (pen) => {
+        pen.text(X + 4, TOP - ROW, "Table 2. Flows by region, in a year");
+        words(pen, { widths, rows: PARTS, right: [1, 2] });
+        for (const r of [-1, 1, 4]) pen.stroke(X, above(r), X + 280, above(r));
+      },
+    ],
+    blocks: [
+      "p Table 2. Flows by region, in a year",
+      `table ${PARTS.map((row) => row.join(" | ")).join(" / ")}`,
+    ],
+  },
+  {
+    name: "tables-heading-over-pairs",
+    about:
+      "A heading of one line, each of its cells over two columns, is the heading of both.",
+    pages: [
+      (pen) => {
+        pen.text(X + 10, TOP, "North district, acreage");
+        pen.text(X + 190, TOP, "South district, acreage");
+        PAIRS.forEach((row, r) =>
+          row.forEach((text, c) =>
+            pen.text(X + [0, 80, 180, 260][c], TOP + (r + 1) * ROW, text),
+          ),
+        );
+        for (const r of [0, 6]) pen.stroke(X, above(r), X + 300, above(r));
+      },
+    ],
+    blocks: [
+      `table North district, acreage | North district, acreage | South district, acreage | South district, acreage / ${PAIRS.map((row) => row.join(" | ")).join(" / ")}`,
     ],
   },
   {

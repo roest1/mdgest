@@ -781,7 +781,7 @@ function headLines<R extends Inked>(rows: Seg<R>[][], columns: Span[]): number {
       ).length >=
       0.5 * numeric.length,
   );
-  return first >= 2 && first <= 4 && first < 0.5 * rows.length ? first : 0;
+  return first >= 1 && first <= 4 && first < 0.5 * rows.length ? first : 0;
 }
 
 /** The heading of `table`, where it is set above the lines drawn around the
@@ -1073,13 +1073,22 @@ function ruled<R extends Inked>(
       while (end + 1 < parts.length && (tabular[end + 1] || label(end + 1)))
         end += 1;
       const rows = parts.slice(i, end + 1).flat();
+      // A caption set under the first rule is above the table all the same.
+      const captioned =
+        rows[0].length === 1 && CAPTION.test(textOf(rows[0][0]))
+          ? rows.findIndex((row) => row.length > 1)
+          : 0;
+      rows.splice(0, captioned);
       const columns = columnsOf(rows);
       const breaks = set.slice(i + 1, end + 1).map((r) => r.at);
+      const top = captioned
+        ? Math.min(...rows[0].map((seg) => seg.box.y))
+        : set[i].at;
       const box = {
         x: set[0].from,
-        y: set[i].at,
+        y: top,
         w: set[0].to - set[0].from,
-        h: set[end + 1].at - set[i].at,
+        h: set[end + 1].at - top,
       };
       // Between two rules and no more, a line or two set at each side is a
       // page's head or its foot.
