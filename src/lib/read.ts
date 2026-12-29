@@ -788,6 +788,10 @@ function fontName(raw: string | undefined): string {
   return name.includes("+") ? name.slice(name.indexOf("+") + 1) : name;
 }
 
+/** The same words this close to where they were drawn (× the font size) are
+ *  the same ink. */
+const TWICE = 0.15;
+
 async function readRuns(page: PDFPageProxy): Promise<Run[]> {
   const viewport = page.getViewport({ scale: 1 });
   const content = await page.getTextContent();
@@ -844,6 +848,8 @@ async function readRuns(page: PDFPageProxy): Promise<Run[]> {
     ),
   );
 
+  /** Where each text starts, wherever on the page it is. */
+  const drawn = new Map<string, [number, number][]>();
   const runs: Run[] = [];
   for (const item of content.items) {
     if (!("str" in item) || !("transform" in item)) continue;
@@ -906,6 +912,11 @@ async function readRuns(page: PDFPageProxy): Promise<Run[]> {
           return around([at(0, bottom), at(w, bottom), at(0, top), at(w, top)]);
         })();
     const [foot, base] = at(0, 0);
+    // Drawn again where it is, to look bold or to throw a shadow.
+    const near = Math.min(TWICE * size, item.width / 2);
+    const same = drawn.get(text) ?? [];
+    if (same.some(([x, y]) => Math.hypot(x - foot, y - base) <= near)) continue;
+    drawn.set(text, [...same, [foot, base]]);
     const [ahead, along] = [at(1, 0)[0] - foot, at(1, 0)[1] - base];
     const turn = Math.abs(ahead) > 0.1 ? 0 : along < 0 ? -1 : 1;
     runs.push({
