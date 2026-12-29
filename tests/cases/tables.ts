@@ -1460,6 +1460,53 @@ export const tables: Case[] = [
     ],
   },
   {
+    name: "tables-heading-centered-on-its-height",
+    about:
+      "Each cell of a heading is centered on its height, so its lines are on five baselines: one cell is one line, one is two, and one is over four years.",
+    pages: [
+      (pen) => {
+        const at = [0, 70, 115, 160, 212, 264, 316, 370];
+        const put = (c: number, y: number, text: string) =>
+          pen.text(X + at[c] + 15 - widthOf(text) / 2, y, text);
+        pen.text(X, TOP + 11, "Place");
+        put(1, TOP + 11, "Flow");
+        put(2, TOP, "Cost");
+        put(2, TOP + 22, "each");
+        put(7, TOP + 4, "Read");
+        put(7, TOP + 17, "by");
+        pen.text(X + 253 - widthOf("Yield") / 2, TOP, "Yield");
+        ["22A", "23E", "24E", "25E"].forEach((year, i) =>
+          put(3 + i, TOP + 22, year),
+        );
+        FLOWS.forEach(([place, flow, cost], r) => {
+          const y = TOP + 44 + r * ROW;
+          pen.text(X, y, place);
+          put(1, y, flow);
+          put(2, y, cost);
+          [1.2, 1.4, 1.7, 1.9].forEach((n, i) =>
+            put(3 + i, y, (n + r).toFixed(1)),
+          );
+          put(7, y, "Ann");
+        });
+        for (const y of [TOP - 14, TOP + 29, TOP + 44 + 4 * ROW])
+          pen.stroke(X - 4, y, X + 410, y);
+      },
+    ],
+    blocks: [
+      table([
+        ["", "", "Cost", "Yield", "Yield", "Yield", "Yield", ""],
+        ["Place", "Flow", "each", "22A", "23E", "24E", "25E", "Read by"],
+        ...FLOWS.map(([place, flow, cost], r) => [
+          place,
+          flow,
+          cost,
+          ...[1.2, 1.4, 1.7, 1.9].map((n) => (n + r).toFixed(1)),
+          "Ann",
+        ]),
+      ]),
+    ],
+  },
+  {
     name: "tables-label-that-wraps-onto-its-figure",
     about:
       "With lines only between the columns, a label's second line, set in and in lower case, is in its row, whether the figure is on that line or the first; an entry set in under its parent is a row.",
@@ -2167,6 +2214,49 @@ export const tables: Case[] = [
       },
     ],
     blocks: ["p b", "p e", "p a", "p f", "p c", "p d"],
+  },
+  {
+    name: "tables-not-a-sheet-of-slides",
+    about:
+      "Two slides side by side on a sheet, a line drawn around each, are no table; the grid on one of them is, blank rows and all.",
+    pages: [
+      (pen) => {
+        for (const x of [X, X + 210]) box(pen, x, TOP - 30, 210, 260);
+        grid(pen, {
+          x: X + 20,
+          y: TOP + 10,
+          widths: [60, 60, 50],
+          rows: [
+            ["Place", "Flow", "Cost"],
+            ["", "", ""],
+            ["", "", ""],
+          ],
+        });
+        ["Drain the pump", "Read its gauge", "Cut a gasket"].forEach(
+          (text, i) => pen.text(X + 20, TOP + 110 + i * 30, text),
+        );
+        [
+          "Pack it in sand",
+          "Mark it by size",
+          "Send it north",
+          "Sign for it",
+        ].forEach((text, i) => pen.text(X + 230, TOP + 20 + i * 45, text));
+      },
+    ],
+    blocks: [
+      table([
+        ["Place", "Flow", "Cost"],
+        ["", "", ""],
+        ["", "", ""],
+      ]),
+      "p Drain the pump",
+      "p Read its gauge",
+      "p Cut a gasket",
+      "p Pack it in sand",
+      "p Mark it by size",
+      "p Send it north",
+      "p Sign for it",
+    ],
   },
   {
     name: "tables-not-between-two-charts",

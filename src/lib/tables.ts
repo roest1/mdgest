@@ -430,9 +430,15 @@ function grid<R extends Inked>(
   if (first) box.h -= ys[first] - ys[0];
   if (first) box.y = ys[first];
   let table = Array.from({ length: rows }, (_, r) => inRow(r));
-  table = table.flatMap((row, r) =>
-    r < first ? [] : broken(row, xs, ys[r + 1] - ys[r], table, r),
-  );
+  // A form's blank rows are to be filled in, as its blank columns are.
+  const blank = new Set<R[][][]>();
+  table = table.flatMap((row, r) => {
+    if (r < first) return [];
+    const height = ys[r + 1] - ys[r];
+    if (form && height >= 10 && row.every((cell) => !cell.length))
+      blank.add(row);
+    return broken(row, xs, height, table, r);
+  });
   // A row or a column of nothing, too thin to be one, is the gap between
   // two lines drawn close: a double border.
   const wide = Array.from(
@@ -440,8 +446,8 @@ function grid<R extends Inked>(
     (_, c) => xs[c + 1] - xs[c] >= 10 || table.some((row) => row[c].length),
   );
   table = table
-    .map((row) => row.filter((_, c) => wide[c]))
-    .filter((row) => row.some((cell) => cell.length));
+    .filter((row) => blank.has(row) || row.some((cell) => cell.length))
+    .map((row) => row.filter((_, c) => wide[c]));
   // Its blank columns are to be filled in.
   if (form && rows > 1)
     return {
@@ -880,7 +886,8 @@ function cellsOf<R extends Inked>(
     !counted &&
     rows.some((row) => part(row) !== first) &&
     (upper.length <= 4 ||
-      (upper.length <= 6 && !upper.flat().some((seg) => figure(seg))));
+      (upper.length <= 6 &&
+        !upper.flat().some((seg) => figure(seg) && !YEAR.test(textOf(seg)))));
 
   /** How many levels of short rules a row of the heading is under. */
   const under = (row: Seg<R>[]) =>
@@ -985,6 +992,16 @@ function cellsOf<R extends Inked>(
         }
       return best;
     });
+    // Over the rest of its own cell, it is at the middle of the columns beside
+    // it as well: those are another's, if one is over them.
+    spans.forEach((span, i) => {
+      const own = under[nearest(row[i].box, columns)][0];
+      const mine = own && Math.abs(midX(own.box) - midX(row[i].box)) < 1;
+      const taken = spans.some(
+        (other, k) => k !== i && other?.some((c) => span?.includes(c)),
+      );
+      if (span && mine && span.length % 2 && taken) spans[i] = null;
+    });
     const all = spans.flatMap((span) => span ?? []);
     // At the middle of one column too, it may be the first line of that one's
     // heading, as the others in its line are of theirs.
@@ -993,12 +1010,17 @@ function cellsOf<R extends Inked>(
       spans.some((span, i) => !span && own[i] > 0 && under[own[i]].length > 0);
     return !wraps &&
       new Set(all).size === all.length &&
-      bare.every((c) => all.includes(c))
+      bare.every((c) => all.includes(c) || tall(under[c][0]))
       ? spans
       : rest;
   };
   const heads = ruledHead || bare ? 0 : headLines(rows, columns);
   const lowest = ruledHead ? upper.length - 1 : heads - 1;
+  /** Whether a stretch is centered on the height of a heading of several
+   *  lines: it is its column's whole heading, with none over it. */
+  const tall = ({ box, runs: [{ size }] }: Seg<R>) =>
+    lowest > 1 &&
+    Math.abs(midY(box) - (top(rows[0]) + low(rows[lowest])) / 2) < 0.25 * size;
   rows = rows.map((row, r) => uncrowded(row, rows, columns, r === lowest));
   // The column that says what a row is: not one of ticks beside it.
   const key = Math.max(
@@ -1090,7 +1112,11 @@ function cellsOf<R extends Inked>(
       last !== null &&
       under(row) === under(last) &&
       top(row) - low(last) < 0.6 * row[0].box.h;
-    const middle = head ? amidst(row, rows[r + 1], close ? heading : []) : [];
+    // Cells centered on the heading's height put a line of one between two of
+    // another, so what is under it may be further down than the next line.
+    const beneath = rows.slice(r + 1).filter((_, i) => r + 1 + i <= lowest);
+    const next = beneath.length > 1 ? beneath.flat() : rows[r + 1];
+    const middle = head ? amidst(row, next, close ? heading : []) : [];
     const placed = row.map((seg, i) => {
       const own = head ? headed(seg) : within(seg.box, columns);
       if (own.length > 1 && head) return own;
@@ -1852,6 +1878,20 @@ function ruled<R extends Inked>(
         columns.filter((c) => prose(rows, c)).length * 2 < columns.length
       );
     });
+    // Where a heading's cells are each centered on its height, its lines are
+    // on many baselines, few stretches to each. It is over every column.
+    parts.forEach((rows, i) => {
+      if (tabular[i] || !tabular[i + 1] || rows.length < 3 || rows.length > 6)
+        return;
+      const columns = columnsOf(parts[i + 1]);
+      const segs = rows.flat();
+      const over = segs.map((seg) => within(seg.box, columns));
+      const headed = columns.every((_, c) => over.some((o) => o.includes(c)));
+      const short = segs.every(
+        (seg) => wordCount(seg) <= 4 && !CAPTION.test(textOf(seg)),
+      );
+      if (columns.length > 3 && headed && short) tabular[i] = true;
+    });
     // A part that is not tabular may still be a table's: nothing between
     // two rules drawn close, or a label set between two of them.
     const label = (i: number) =>
@@ -2571,6 +2611,11 @@ function joinedAt<R extends Inked>(
     ...new Set(row.map(({ box }) => stretch(edges, midX(box)))),
   ]);
   if (cells.length > 1.25 * full.length) return null;
+  // With few rules between the rows, their lines are level in several
+  // columns, or they are a page's: slides side by side on a sheet.
+  const beside = rows.filter((row) => row.length > 1);
+  const loose = rows.length >= 8 * parts.filter((part) => part.length).length;
+  if (loose && beside.length < 0.3 * rows.length) return null;
   // A line in a column that the rules around it leave out is a label over the
   // rows beside it, unless there are none: then it is a row's title.
   const titled = parts.some((part, i) => {
@@ -2596,6 +2641,9 @@ function joinedAt<R extends Inked>(
     return total > 1 && free > 0.5 * total;
   };
   const apart = lined.filter(several);
+  // Nor is each line of sentences set side by side a row.
+  const lengths = rows.flat().map(wordCount);
+  if (loose && apart.length && median(lengths) > 8) return null;
   if (!goOn && !titled && apart.length <= 0.25 * lined.length) {
     const web: Rules = { across: [], down: [] };
     for (const { at, xs } of chains)
@@ -2717,6 +2765,8 @@ function joinedAt<R extends Inked>(
 
 const NUMBER = /^[^\p{L}]{0,3}\d[\d.,:/%±\s–-]*\S{0,3}$/u;
 const LETTERS = /\p{L}{2}/u;
+/** A year, which is a column's heading: "2023E", "22A", "(23E)". */
+const YEAR = /^[(（]?(?:(?:19|20)\d\d[A-Z]?|\d\d[AEF])[)）]?$/;
 /** A word with a figure in it, such as a part's number: it is said whole. */
 const CODE = /^\S*\d\S*$/;
 /** A formula's next term, which starts at its sign. */
@@ -3870,19 +3920,23 @@ export function findTables<R extends Inked>(
     table.rows.unshift(...heading);
     table.box = union(table.box, boxOf([...held]));
   };
+  /** The tables found that are drawn inside `table`'s own lines. */
+  const drawnIn = (table: Found<R>) =>
+    tables.filter(
+      ({ box }) =>
+        box.x > table.box.x + SNAP &&
+        right(box) < right(table.box) - SNAP &&
+        box.y > table.box.y + SNAP &&
+        bottom(box) < bottom(table.box) - SNAP,
+    );
   const grids = (some: Rules[]) => {
     for (const web of some) {
       const table = grid(web, rest, lay, cutFrom);
       // A frame with a table drawn in it is not one, unless it has more in it.
       const around =
         table &&
-        tables.some(
-          ({ box, rows }) =>
-            box.x > table.box.x + SNAP &&
-            right(box) < right(table.box) - SNAP &&
-            box.y > table.box.y + SNAP &&
-            bottom(box) < bottom(table.box) - SNAP &&
-            rows.flat().length >= table.rows.flat().length,
+        drawnIn(table).some(
+          ({ rows }) => rows.flat().length >= table.rows.flat().length,
         );
       if (around) {
         cutFrom.clear();
@@ -3918,7 +3972,13 @@ export function findTables<R extends Inked>(
     shades(web, rules.across, rest, stripes(web)),
   );
   grids(all.filter((web) => !shaded.includes(web)));
-  take(pieced(drawn.across, rest, lay, cutFrom));
+  // Rules around one are a page's, such as a sheet of slides: it is not drawn
+  // over the columns between them.
+  take(
+    pieced(drawn.across, rest, lay, cutFrom).filter(
+      (table) => !drawnIn(table).length,
+    ),
+  );
   for (const set of framed(rest, lay, frames)) take(ruled(lines, set, lay));
   grids(shaded);
   for (const set of framed(rest, lay, frames)) take(unruled(set, lay));
