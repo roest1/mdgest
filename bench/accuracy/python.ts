@@ -2,35 +2,28 @@
  *  project under `bench/accuracy/` -- a `pyproject.toml` naming what it needs and a
  *  `uv.lock` pinning every package under that -- with an environment of
  *  its own in the cache, since their pins disagree. uv makes the
- *  environment from the lock on first use and leaves it alone after. */
+ *  environment from the lock on first use and leaves it alone after.
+ *
+ *  Two kinds of run, kept apart. `setUp` downloads what a project needs and
+ *  has the network, and is never given a document. `python` and
+ *  `pythonBeside` are given the documents, and run in the box (`box.ts`). */
 
-import { spawn, spawnSync } from "node:child_process";
+import { spawn, spawnSync, type SpawnSyncReturns } from "node:child_process";
+import { existsSync } from "node:fs";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { boxed, type Allowed } from "./box.ts";
 import { envDir } from "./cache.ts";
 import type { Benchmark } from "./manifest.ts";
 
 const BENCH = fileURLToPath(new URL(".", import.meta.url));
 
-/** `python <args>` in the environment of `bench/accuracy/<project>`. What it prints
- *  is returned and its progress bars are dropped -- or, with `show`, both
- *  go to the terminal. One that fails says everything it had to say. */
-export function python(project: string, args: string[], show = false): string {
-  const ran = spawnSync(
-    "uv",
-    ["run", "--project", `${BENCH}${project}`, "--frozen", "python", ...args],
-    {
-      env: { ...process.env, UV_PROJECT_ENVIRONMENT: envDir(project) },
-      stdio: show
-        ? ["ignore", "inherit", "inherit"]
-        : ["ignore", "pipe", "pipe"],
-      encoding: "utf8",
-      maxBuffer: 1 << 30,
-    },
-  );
+/** What `ran` printed, or everything it had to say when it failed. */
+function said(ran: SpawnSyncReturns<string>, what: string, show: boolean) {
   if (ran.error) throw ran.error;
   if (ran.status !== 0)
     throw new Error(
-      `python ${args.join(" ")} (bench/accuracy/${project}) ended with ${ran.status}` +
+      `${what} ended with ${ran.status}` +
         (show
           ? ""
           : `:\n${ran.stdout.slice(-2000)}\n${ran.stderr.slice(-2000)}`),
@@ -38,26 +31,82 @@ export function python(project: string, args: string[], show = false): string {
   return show ? "" : ran.stdout;
 }
 
-/** `python`, for a run that may go on beside others: what it prints is
- *  the answer when it ends, and `env` is added to its environment. */
-export function pythonBeside(
+const made = new Set<string>();
+/** `project`'s environment, as its lock has it: made, or seen to be right,
+ *  once a process. */
+function environment(project: string) {
+  if (made.has(project)) return;
+  const first = !existsSync(join(envDir(project), "pyvenv.cfg"));
+  const ran = spawnSync(
+    "uv",
+    ["sync", "--project", `${BENCH}${project}`, "--frozen", "--inexact"],
+    {
+      env: {
+        ...process.env,
+        UV_PROJECT_ENVIRONMENT: envDir(project),
+        // Python cannot leave its compiled files there from the box.
+        ...(first ? { UV_COMPILE_BYTECODE: "1" } : {}),
+      },
+      stdio: ["ignore", "pipe", "pipe"],
+      encoding: "utf8",
+      maxBuffer: 1 << 30,
+    },
+  );
+  said(ran, `uv sync (bench/accuracy/${project})`, false);
+  made.add(project);
+}
+
+/** `python <args>` in the environment of `bench/accuracy/<project>`, out of
+ *  the box and with the network: for a package's own downloader and nothing
+ *  else. Never give it a document, or what a tool made of one. */
+export function setUp(
   project: string,
   args: string[],
   env: Record<string, string> = {},
+) {
+  environment(project);
+  const ran = spawnSync(join(envDir(project), "bin", "python"), args, {
+    env: { ...process.env, ...env },
+    stdio: ["ignore", "inherit", "inherit"],
+    encoding: "utf8",
+  });
+  said(ran, `python ${args.join(" ")} (bench/accuracy/${project})`, true);
+}
+
+/** `python <args>` in the environment of `bench/accuracy/<project>`, in the
+ *  box. What it prints is returned and its progress bars are dropped -- or,
+ *  with `show`, both go to the terminal. One that fails says everything it
+ *  had to say. */
+export function python(
+  project: string,
+  args: string[],
+  { show = false, ...allowed }: Allowed & { show?: boolean } = {},
+): string {
+  environment(project);
+  const ran = spawnSync(...boxed(project, args, allowed), {
+    stdio: show ? ["ignore", "inherit", "inherit"] : ["ignore", "pipe", "pipe"],
+    encoding: "utf8",
+    maxBuffer: 1 << 30,
+  });
+  return said(
+    ran,
+    `python ${args.join(" ")} (bench/accuracy/${project})`,
+    show,
+  );
+}
+
+/** `python`, for a run that may go on beside others: what it prints is
+ *  the answer when it ends. */
+export function pythonBeside(
+  project: string,
+  args: string[],
+  allowed: Allowed = {},
 ): Promise<string> {
+  environment(project);
   return new Promise((resolve, reject) => {
-    const child = spawn(
-      "uv",
-      ["run", "--project", `${BENCH}${project}`, "--frozen", "python", ...args],
-      {
-        env: {
-          ...process.env,
-          UV_PROJECT_ENVIRONMENT: envDir(project),
-          ...env,
-        },
-        stdio: ["ignore", "pipe", "pipe"],
-      },
-    );
+    const child = spawn(...boxed(project, args, allowed), {
+      stdio: ["ignore", "pipe", "pipe"],
+    });
     // Read as text, so a character cut in two by a chunk's end is whole.
     child.stdout.setEncoding("utf8");
     child.stderr.setEncoding("utf8");

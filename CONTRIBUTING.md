@@ -41,8 +41,9 @@ bun run dev # http://127.0.0.1:2048, or set WEB_PORT
 | `bun run bench:links`           | checks where links within a document land, see [bench/links/README.md](bench/links/README.md)                                  |     |
 
 CI ([.github/workflows/ci.yml](.github/workflows/ci.yml)) runs the ✓ rows in
-that order, after `bun install --frozen-lockfile`, on every push to `main` and
-every pull request.
+that order, after `bun install --frozen-lockfile`, on every push to `main`,
+every pull request and every Monday. A second job runs `bun audit`, which fails
+on any known advisory in the packages.
 
 ### Tooling
 

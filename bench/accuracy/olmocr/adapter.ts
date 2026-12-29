@@ -27,9 +27,9 @@ import {
 } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import type { Input, Score, Scored, Tally, Verdict } from "../adapter.ts";
-import { envDir, workDir } from "../cache.ts";
+import { envDir, homeDir, workDir } from "../cache.ts";
 import type { Benchmark } from "../manifest.ts";
-import { python, scorerOf } from "../python.ts";
+import { python, scorerOf, setUp } from "../python.ts";
 import type { Quote } from "../split.ts";
 import { stem } from "../job.ts";
 
@@ -151,7 +151,7 @@ function scorer(b: Benchmark): string {
   const name = scorerOf(b, PROJECT);
   const marker = join(envDir(PROJECT), ".chromium");
   if (!existsSync(marker)) {
-    python(PROJECT, ["-m", "playwright", "install", "chromium"], true);
+    setUp(PROJECT, ["-m", "playwright", "install", "chromium"]);
     writeFileSync(marker, "");
   }
   return name;
@@ -222,14 +222,15 @@ export async function score(
     await symlink(join(pdfs(data), file), pdf);
     await copyFile(join(out, `${stem(file)}.md`), md);
   }
-  const printed = python(PROJECT, [
-    "-m",
-    "olmocr.bench.benchmark",
-    "--dir",
-    work,
-    "--candidate",
-    tool,
-  ]);
+  // It keeps every formula it has rendered, and is several times slower
+  // without them.
+  const home = homeDir(PROJECT);
+  await mkdir(home, { recursive: true });
+  const printed = python(
+    PROJECT,
+    ["-m", "olmocr.bench.benchmark", "--dir", work, "--candidate", tool],
+    { write: [work, home], env: { HOME: home } },
+  );
   await writeFile(join(work, "scorer.txt"), printed);
 
   // Each test's verdict: the scorer prints the ones that failed, and why.

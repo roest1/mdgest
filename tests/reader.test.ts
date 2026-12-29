@@ -35,8 +35,9 @@ async function read(bytes: Uint8Array<ArrayBuffer>) {
 test("pdf.js is the version READER was made with", () => {
   expect(
     version,
-    `pdf.js is ${version}, READER was made with ${READ_WITH}: bump READER in ` +
-      `src/lib/analysis.ts and set READ_WITH to ${version}, together`,
+    `pdf.js is ${version}, READER was made with ${READ_WITH}: set ` +
+      `READ_WITH to ${version} in src/lib/analysis.ts, and see there whether ` +
+      `READER is bumped with it`,
   ).toBe(READ_WITH);
 });
 
