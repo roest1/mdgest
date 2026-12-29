@@ -67,6 +67,40 @@ const MARKS = [
   "Sell: returns over 20% less in six months",
 ];
 
+/** Two columns of a page, whose lines are short in the middle. */
+const NOTICES = [
+  ["The clinic is open to all every", "The pool is open to all every"],
+  ["day of the week but one, and", "day of the week but one, and"],
+  ["no letter from home is needed.", "no towel is lent at the door."],
+  ["Doctor Reed", "Swimming hall"],
+  ["Mondays, 9 to 12", "Quay Street 13"],
+  ["Doctor Lane", "Phone 555 0133"],
+  ["Tuesdays, 2 to 5", "Cinema"],
+  ["Eye tests", "Mill Street 8"],
+  ["Doctor Shaw", "Phone 555 0155"],
+  ["Fridays, 9 to 11", "Shows at 8"],
+  ["Children are seen first on any", "Seats are sold at the door on"],
+  ["day that the school is closed.", "any day that a film is shown."],
+];
+
+/** Lines of a text, for color behind each. */
+const SHADED = [
+  "The society meets on the first Monday",
+  "of the month in the hall by the quay,",
+  "Lending: | the library",
+  "Members pay ten a year for the letter",
+  "and the lessons, which begin in the",
+  "autumn and go on until late in April,",
+  "Letters: | the keeper",
+  "A stall is kept at the summer fair, and",
+  "Lessons: | the long room",
+  "The hall is shut for all of August, as",
+  "is the library, though its box by the",
+  "gate is not: put books in it there.",
+  "The keeper has the key and will open",
+  "it for anyone who writes a day before.",
+];
+
 /** Five columns, for headings over some of them. */
 const YARDS = [
   ["Yard", "North", "South", "East", "West"],
@@ -2295,6 +2329,167 @@ export const tables: Case[] = [
       "p Pickles",
       "p Pineapple Popcorn, unsalted Radishes",
       "p Salsa",
+    ],
+  },
+  {
+    name: "tables-not-columns-that-go-on",
+    about:
+      "Short lines in two columns of a page, which happen to be level, are no table: each column goes on above them and below at the same pitch.",
+    pages: [
+      (pen) => {
+        NOTICES.forEach(([a, b], i) => {
+          pen.text(X, TOP + i * LEADING, a);
+          pen.text(X + 230, TOP + i * LEADING, b);
+        });
+      },
+    ],
+    blocks: [
+      "p The clinic is open to all every day of the week but one, and no letter from home is needed. Doctor Reed Mondays, 9 to 12 Doctor Lane Tuesdays, 2 to 5 Eye tests Doctor Shaw Fridays, 9 to 11 Children are seen first on any day that the school is closed.",
+      "p The pool is open to all every day of the week but one, and no towel is lent at the door. Swimming hall Quay Street 13 Phone 555 0133 Cinema Mill Street 8 Phone 555 0155 Shows at 8 Seats are sold at the door on any day that a film is shown.",
+    ],
+  },
+  {
+    name: "tables-not-a-map",
+    about:
+      "The names on a map are at heights of their own, though every one is level with some other: no two columns of a table drift so.",
+    pages: [
+      (pen) => {
+        const names = [
+          ["Alder", "Birch", "Cedar", "Dogwood", "Elm"],
+          ["Fir", "Hazel 2", "Juniper", "Larch 4", "Maple"],
+          ["Oak 1", "Pine", "Rowan 3", "Spruce", "Yew 5"],
+        ];
+        const pitch = [18, 25, 14];
+        names.forEach((column, c) =>
+          column.forEach((name, r) =>
+            pen.text(X + c * 120, TOP + c * 3 + r * pitch[c], name),
+          ),
+        );
+      },
+    ],
+    blocks: [
+      "p Alder",
+      "p Birch",
+      "p Cedar",
+      "p Dogwood Elm",
+      "p Fir",
+      "p Hazel 2",
+      "p Juniper",
+      "p Larch 4",
+      "p Maple",
+      "p Oak 1 Pine Rowan 3 Spruce Yew 5",
+    ],
+  },
+  {
+    name: "tables-not-the-names-under-bars",
+    about:
+      "The names under a chart's bars wrap side by side on the same lines, with no figure in them: they are no table's rows.",
+    pages: [
+      (pen) => {
+        [
+          ["Power", "made in", "spring"],
+          ["Change", "in the", "wind"],
+          ["Change", "in the", "sun"],
+          ["Change", "in the", "rivers"],
+          ["Power", "made in", "autumn"],
+        ].forEach((lines, c) =>
+          lines.forEach((line, r) =>
+            pen.text(
+              X + 40 + c * 85 - widthOf(line) / 2,
+              TOP + r * LEADING,
+              line,
+            ),
+          ),
+        );
+      },
+    ],
+    blocks: [
+      "p Power made in spring",
+      "p Change in the wind",
+      "p Change in the sun",
+      "p Change in the rivers",
+      "p Power made in autumn",
+    ],
+  },
+  {
+    name: "tables-not-labels-between-a-charts-lines",
+    about:
+      "A chart's lines across are drawn in pieces, as Word's rules are, with a few labels somewhere between two of them: that is no row.",
+    pages: [
+      (pen) => {
+        for (const y of [TOP, TOP + 200]) pieces(pen, y, [110, 110, 110]);
+        ["Wind", "Sun", "Rivers"].forEach((name, c) => {
+          pen.text(X + 10 + c * 110, TOP + 90, "Change in");
+          pen.text(X + 10 + c * 110, TOP + 90 + LEADING, name);
+        });
+      },
+    ],
+    blocks: ["p Change in Wind", "p Change in Sun", "p Change in Rivers"],
+  },
+  {
+    name: "tables-not-lines-of-text-each-shaded",
+    about:
+      "Color behind each line of a text ends where the line does, so there is an edge at every width: no column has anything in it.",
+    pages: [
+      (pen) => {
+        SHADED.forEach((line, i) => {
+          const y = TOP + i * LEADING;
+          const w = 186 + ((i * 20) % 56);
+          const [a, b] = line.split(" | ");
+          pen.fill(X - 1, y - 11, b ? 101 : w, LEADING, 0.9);
+          pen.text(X, y, a);
+          if (b) {
+            pen.fill(X + 109, y - 11, w - 110, LEADING, 0.9);
+            pen.text(X + 110, y, b);
+          }
+          if (i % 5 === 1) pen.stroke(X, y + 2, X + widthOf(a), y + 2);
+        });
+      },
+    ],
+    blocks: [
+      "p The society meets on the first Monday of the month in the hall by the quay, Lending:",
+      "p the library",
+      "p Members pay ten a year for the letter and the lessons, which begin in the autumn and go on until late in April, Letters:",
+      "p the keeper",
+      "p A stall is kept at the summer fair, and Lessons:",
+      "p the long room",
+      "p The hall is shut for all of August, as is the library, though its box by the gate is not: put books in it there. The keeper has the key and will open it for anyone who writes a day before.",
+    ],
+  },
+  {
+    name: "tables-not-in-a-picture-of-a-page",
+    about:
+      "A picture of another page has a table in it, in type a quarter the size of this page's: nobody can read it there.",
+    pages: [
+      (pen) => {
+        const small = { size: 2.5 };
+        [
+          ["Part", "Stock", "Price"],
+          ["Gasket", "12", "4.50"],
+          ["Bearing", "8", "19.25"],
+        ].forEach((row, r) =>
+          row.forEach((text, c) =>
+            pen.text(X + 2 + c * 30, TOP + 5 + r * 6, text, small),
+          ),
+        );
+        for (let r = 0; r < 4; r++)
+          pen.stroke(X, TOP + r * 6, X + 90, TOP + r * 6);
+        for (let c = 0; c < 4; c++)
+          pen.stroke(X + c * 30, TOP, X + c * 30, TOP + 18);
+        pen.lines(X, TOP + 60, prose(5));
+      },
+    ],
+    blocks: [
+      "p Part",
+      "p Stock",
+      "p Price",
+      "p Gasket",
+      "p 12",
+      "p 4.50",
+      "p Bearing",
+      "p 8",
+      "p 19.25",
+      "p Pumps are inspected yearly by the facility engineering group. Spare gaskets are kept in the supply room beside the loading dock. Any reading outside the posted range is reported the same day. Grease the pump bearings quarterly with the approved lithium type. Replace any coupling that shows play greater than a quarter turn.",
     ],
   },
 ];

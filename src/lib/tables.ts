@@ -89,6 +89,14 @@ const CORNER = 24;
 /** Rules whose ends are this close are the rules of one table. */
 const SAME_ENDS = 8;
 
+/** Type this small beside the page's own is a picture's. Over olmOCR-bench,
+ *  fr-bench and OmniDocBench (2026-12-29) no table's is under 0.37 of it, and
+ *  the axes and screenshots taken for tables are at 0.33 and less. */
+const PICTURED = 0.35;
+/** The characters beside a table that say what the page's own type is: with
+ *  fewer, they are its title. */
+const PAGEFUL = 150;
+
 const right = (b: Box) => b.x + b.w;
 const bottom = (b: Box) => b.y + b.h;
 const midX = (b: Box) => b.x + b.w / 2;
@@ -96,6 +104,20 @@ const midY = (b: Box) => b.y + b.h / 2;
 
 function boxOf(runs: Inked[]): Box {
   return runs.slice(1).reduce((b, r) => union(b, r.box), runs[0].box);
+}
+
+/** The size of type most of what `runs` say is set in. */
+function typeOf(runs: Inked[]): number {
+  const sizes = new Map<number, number>();
+  for (const { size, text } of runs)
+    sizes.set(size, (sizes.get(size) ?? 0) + text.length);
+  const half = runs.reduce((sum, { text }) => sum + text.length, 0) / 2;
+  let sum = 0;
+  for (const [size, count] of [...sizes].sort(([p], [q]) => p - q)) {
+    sum += count;
+    if (sum >= half) return size;
+  }
+  return 0;
 }
 
 const median = (values: number[]): number => {
@@ -348,6 +370,15 @@ function grid<R extends Inked>(
         rows && lay(list).length > 2 * rows + 2,
   );
   if (colored && rows > 1 && panel) return null;
+  // Color behind each line of a text, no two of them as wide, makes a column
+  // of every end. Even a table of merged cells has a row that fills a sixth.
+  const fullest = Math.max(
+    ...Array.from({ length: rows }, (_, r) => {
+      const keys = Array.from({ length: cols }, (_, c) => cells.of(at(r, c)));
+      return new Set(keys.filter((key) => held.has(key))).size;
+    }),
+  );
+  if (!form && rows > 4 && fullest < cols / 6) return null;
   // A frame with most of its text in one box is a picture's or a page's.
   const spoken = [...held.values()].filter((list) =>
     list.some((run) => /[\p{L}\p{N}]/u.test(run.text)),
@@ -1832,6 +1863,7 @@ function ruled<R extends Inked>(
       );
       return inside.length ? segsOf(lay(unmarked(inside))) : [];
     });
+    if (set.length === 2 && airy(parts[0], set[0].at, set[1].at)) continue;
     found.push(...entries(parts, set, across));
     const { grouped, goOn } = centered(parts);
     const tabular = parts.map((rows, at) => {
@@ -2405,6 +2437,21 @@ function jointed(across: Rule[]): Jointed[] {
   });
 }
 
+/** Whether `rows` are a few labels somewhere between two lines of a chart, at
+ *  `from` and `to`: they fill under a quarter of what is between, and more
+ *  than a row or two is blank. Rows down to the foot of a page fill more. */
+function airy<R extends Inked>(
+  rows: Seg<R>[][],
+  from: number,
+  to: number,
+): boolean {
+  const said = rows.flat().flatMap((seg) => seg.runs);
+  if (!said.length) return false;
+  const { h } = boxOf(said);
+  const blank = to - from - h;
+  return blank > 3 * h && blank > 2 * FAR * median(said.map((r) => r.size));
+}
+
 /** The tables of `runs` whose rules `jointed` finds. */
 function pieced<R extends Inked>(
   across: Rule[],
@@ -2521,7 +2568,8 @@ function pieced<R extends Inked>(
         cutFrom,
         known ? goOn : null,
       );
-      if (table) found.push(table);
+      const chart = own.length === 2 && airy(rows[0], own[0].at, own[1].at);
+      if (table && !chart) found.push(table);
       i = stop + 1;
     }
   }
@@ -2854,6 +2902,19 @@ function unruled<R extends Inked>(runs: R[], lay: Lay<R>): Found<R>[] {
   // and right below, are no table.
   return found.filter(({ box, rows }) => {
     const words = rows.flat(3);
+    const held = new Set(words);
+    const own = bands
+      .map((band) => band.filter((seg) => seg.runs.some((r) => held.has(r))))
+      .filter((band) => band.length);
+    const others = bands
+      .flat()
+      .filter((seg) => !seg.runs.some((r) => held.has(r)));
+    if (flowing(own, others) || adrift(own)) return false;
+    // Nor are a few lines with hardly a figure in them: captions side by side,
+    // such as the names under a chart's bars, each wrapped in its own width.
+    const cells = own.flat();
+    const figures = cells.filter((seg) => /\d/.test(textOf(seg)));
+    if (own.length <= 4 && figures.length < 0.25 * cells.length) return false;
     if (rows.length > 4 || words.some((run) => /\d/.test(run.text)))
       return true;
     const pitch = box.h / rows.length;
@@ -2873,6 +2934,71 @@ function unruled<R extends Inked>(runs: R[], lay: Lay<R>): Found<R>[] {
       goesOn((other) => other.y - bottom(box))
     );
   });
+}
+
+/** Whether the columns of `rows` are a page's, whose lines happen to be level:
+ *  two or more of them go on above the rows, or below, among `others`, on the
+ *  same edge, in the same type and at the same pitch. A table's end together. */
+function flowing<R extends Inked>(rows: Seg<R>[][], others: Seg<R>[]): boolean {
+  const columns = columnsOf(rows);
+  const sizeOf = (seg: Seg<R>) => median(seg.runs.map((run) => run.size));
+  const ends = columns.map((_, c) => {
+    const own = rows
+      .flat()
+      .filter((seg) => {
+        const at = within(seg.box, columns);
+        return at.length === 1 && at[0] === c;
+      })
+      .sort((p, q) => p.box.y - q.box.y);
+    if (own.length < 2) return { above: false, below: false };
+    const pitch = Math.min(
+      ...own
+        .slice(1)
+        .map((seg, i) => seg.box.y - own[i].box.y)
+        .filter((step) => step > 1),
+    );
+    // The space between two lines varies a little as they are justified.
+    const next = (from: Seg<R>, to: Seg<R>, step: number) =>
+      step > 0 &&
+      step <= 1.15 * pitch &&
+      Math.abs(to.box.x - from.box.x) <= 2 &&
+      Math.abs(sizeOf(to) - sizeOf(from)) <= 0.1 * sizeOf(from);
+    const [first, last] = [own[0], own[own.length - 1]];
+    return {
+      above: others.some((seg) => next(first, seg, first.box.y - seg.box.y)),
+      below: others.some((seg) => next(last, seg, seg.box.y - last.box.y)),
+    };
+  });
+  return (
+    ends.filter((end) => end.above).length > 1 ||
+    ends.filter((end) => end.below).length > 1
+  );
+}
+
+/** Whether most neighbors in `rows` are not on one line, nor as far off it as
+ *  the others of their two columns: labels on a map, or columns each at a
+ *  pitch of its own. A table's cells may be set higher than their labels, but
+ *  all by as much. */
+function adrift<R extends Inked>(rows: Seg<R>[][]): boolean {
+  const pairs = rows.flatMap((row) =>
+    row.slice(1).map((seg, i) => {
+      const beside = row[i];
+      const size = Math.max(
+        ...[...beside.runs, ...seg.runs].map((r) => r.size),
+      );
+      return { beside, seg, size, off: bottom(seg.box) - bottom(beside.box) };
+    }),
+  );
+  const over = (p: Box, q: Box) => p.x < right(q) && right(p) > q.x;
+  const steady = pairs.filter(({ beside, seg, size, off }) => {
+    if (Math.abs(off) <= 0.15 * size) return true;
+    const same = pairs.filter(
+      (p) => over(p.beside.box, beside.box) && over(p.seg.box, seg.box),
+    );
+    const alike = same.filter((p) => Math.abs(p.off - off) <= 0.1 * size);
+    return alike.length >= Math.max(3, 0.5 * same.length);
+  });
+  return steady.length < 0.5 * pairs.length;
 }
 
 /** The stretches of `bands` that are lines of a paragraph. A page set in
@@ -3852,8 +3978,24 @@ export function findTables<R extends Inked>(
   let rest = aside.size ? runs.filter((run) => !aside.has(run)) : runs;
   /** A piece of a run cut between two cells, and the run. */
   const cutFrom = new Map<R, R>();
+  /** Whether `table` is in type too small to read beside the page's: in a
+   *  picture of another page, or on a drawing's axes. */
+  const pictured = ({ box, rows }: Found<R>) => {
+    const beside = runs.filter(
+      (run) =>
+        midX(run.box) < box.x ||
+        midX(run.box) > right(box) ||
+        midY(run.box) < box.y ||
+        midY(run.box) > bottom(box),
+    );
+    return (
+      beside.reduce((sum, { text }) => sum + text.length, 0) > PAGEFUL &&
+      typeOf(rows.flat(3)) <= PICTURED * typeOf(beside)
+    );
+  };
   const take = (found: Found<R>[]) => {
     for (const table of found) {
+      if (pictured(table)) continue;
       const held = new Set(table.rows.flat(3));
       const whole = (run: R) =>
         cutFrom.get(run) ?? (cutOf.get(run) as R | undefined) ?? run;
