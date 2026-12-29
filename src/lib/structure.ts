@@ -26,6 +26,7 @@ import {
   type Role,
   type Table,
 } from "./analysis";
+import { unspaced } from "./spacing";
 
 /** A table as `read.ts` finds it: where it is, and which of the page's
  *  lines are its. */
@@ -225,7 +226,10 @@ function spelled(word: string, rest: string, after: string): boolean {
  *  What the guess cannot tell, and gets wrong: a hyphen typed for a dash
  *  with no space before it ("Contact-" and "see the desk" reads as one
  *  word), and a minus sign or a grade at a line's end ("CD8-" and
- *  "cells", "A-" and "by"), which lose the space after them. */
+ *  "cells", "A-" and "by"), which lose the space after them.
+ *
+ *  Between two characters of a script that sets no spaces, a line's end is
+ *  none either. */
 function joinLines(lines: string[], compound: Set<string>): string {
   let text = "";
   // The end of `text` back to its last space: all a divided word can be
@@ -246,7 +250,7 @@ function joinLines(lines: string[], compound: Set<string>): string {
     const broken = hyphen ? BROKEN.exec(tail) : null;
     const rest = REST.exec(line)?.[0];
     if (!broken || !rest) {
-      add(line, " ");
+      add(line, unspaced(text, line) ? "" : " ");
       continue;
     }
     const after = line.slice(rest.length);

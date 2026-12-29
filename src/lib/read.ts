@@ -29,6 +29,7 @@ import {
 } from "./analysis";
 import { resolve } from "./pdf";
 import type { Figure } from "./protocol";
+import { closed, FULL_SPACE, isLoose, respaced, unspaced } from "./spacing";
 import {
   BULLET_ONLY,
   MARKER_ONLY,
@@ -607,6 +608,10 @@ interface Run {
    *  width already covers it, so no gap on the page will show it. */
   lead: boolean;
   trail: boolean;
+  /** Whether the spaces in its string are only Chinese or Japanese type set
+   *  loose (`isLoose`). `text` keeps them: a table's columns are told by
+   *  them. */
+  loose: boolean;
   box: Box;
   /** Where the run sits, as against where its ink reaches: the y its
    *  glyphs stand on. Two runs of one line share it however tall either
@@ -917,12 +922,14 @@ async function readRuns(page: PDFPageProxy): Promise<Run[]> {
     const same = drawn.get(text) ?? [];
     if (same.some(([x, y]) => Math.hypot(x - foot, y - base) <= near)) continue;
     drawn.set(text, [...same, [foot, base]]);
+    const advance = vertical ? item.height : (item.width * tall) / wide;
     const [ahead, along] = [at(1, 0)[0] - foot, at(1, 0)[1] - base];
     const turn = Math.abs(ahead) > 0.1 ? 0 : along < 0 ? -1 : 1;
     runs.push({
       text,
       lead: raw.startsWith(" "),
       trail: raw.endsWith(" "),
+      loose: isLoose(raw, advance / size),
       box,
       base,
       foot,
@@ -1140,21 +1147,40 @@ function neighbors(bands: Run[][], i: number): Run[][] {
   return groups;
 }
 
+/** Whether there is a space between two runs of a line, `gap` apart: the page
+ *  left one, or pdf.js's strings had it. */
+function spaceAfter(previous: Run, run: Run, gap: number): boolean {
+  if (unspaced(previous.text, run.text))
+    return (
+      (previous.trail && !previous.loose) ||
+      (run.lead && !run.loose) ||
+      gap > FULL_SPACE * run.size
+    );
+  return (
+    previous.trail || run.lead || gap > SPACE_GAP_RATIO * Math.max(run.box.h, 1)
+  );
+}
+
+/** A cell's line in a script without spaces that ends this far short of the
+ *  cell's widest (× the font size) was ended by the writer, and does not go
+ *  on in the next. A line that wraps ends short by a character, or two where
+ *  the next may not start with a punctuation mark. */
+const ENDED_SHORT = 2.5;
+
+/** What a run says, without the spaces that are only loose setting. */
+const saidBy = (run: Run) => (run.loose ? closed(run.text) : run.text);
+
 /** One line from the runs that make it: the words joined, spaced where the
  *  page left a gap or pdf.js's strings had a space, and the style most of
  *  the characters have. */
 function lineOf(group: Run[]): Line {
-  let text = group[0].text;
+  let text = saidBy(group[0]);
   let box = group[0].box;
   let edge = box.x + box.w;
   let previous = group[0];
   for (const run of group.slice(1)) {
     const gap = run.box.x - edge;
-    const spaced =
-      previous.trail ||
-      run.lead ||
-      gap > SPACE_GAP_RATIO * Math.max(run.box.h, 1);
-    text += spaced ? ` ${run.text}` : run.text;
+    text += (spaceAfter(previous, run, gap) ? " " : "") + saidBy(run);
     box = union(box, run.box);
     edge = Math.max(edge, run.box.x + run.box.w);
     previous = run;
@@ -1167,7 +1193,7 @@ function lineOf(group: Run[]): Line {
     group.filter((r) => r.italic).reduce((n, r) => n + chars(r), 0) * 2 > total;
   const most = group.reduce((p, q) => (chars(q) > chars(p) ? q : p));
   return {
-    text: text.replace(/\s+/g, " ").trim(),
+    text: respaced(text.replace(/\s+/g, " ").trim()),
     box: rounded(box),
     size: Math.round(most.size * 10) / 10,
     bold,
@@ -1187,6 +1213,9 @@ const downThePage = (p: Line, q: Line) =>
 
 // ---- tables ---------------------------------------------------------------------
 
+const boxAround = (runs: Run[]): Box =>
+  runs.map((run) => run.box).reduce(union);
+
 /** A cell's lines as its spans: the runs, those next to one another in one
  *  style and of one link together. `linkOf` says where a run links. */
 function spansOf(
@@ -1194,17 +1223,19 @@ function spansOf(
   linkOf: (run: Run) => LinkTarget | undefined,
 ): Span[] {
   const spans: (Span & { target?: LinkTarget })[] = [];
-  for (const line of lines) {
+  const widths = lines.map((line) => boxAround(line).w);
+  const widest = Math.max(...widths);
+  for (const [i, line] of lines.entries()) {
+    const above = i > 0 ? widths[i - 1] : widest;
     let previous: Run | null = null;
     for (const run of line) {
       const gap = previous ? run.box.x - previous.box.x - previous.box.w : 0;
-      const spaced =
-        previous === null ||
-        previous.trail ||
-        run.lead ||
-        gap > SPACE_GAP_RATIO * Math.max(run.box.h, 1);
       const target = linkOf(run);
       const open = spans[spans.length - 1];
+      const spaced = previous
+        ? spaceAfter(previous, run, gap)
+        : !unspaced(open?.text ?? "", run.text) ||
+          above + ENDED_SHORT * run.size < widest;
       const glue = open && spaced ? " " : "";
       if (
         open &&
@@ -1212,11 +1243,11 @@ function spansOf(
         open.italic === run.italic &&
         open.target === target
       )
-        open.text += glue + run.text;
+        open.text += glue + saidBy(run);
       else {
         if (open) open.text += glue;
         spans.push({
-          text: run.text,
+          text: saidBy(run),
           bold: run.bold,
           italic: run.italic,
           target,
@@ -1227,6 +1258,7 @@ function spansOf(
   }
   return spans.map(({ target, ...span }) => ({
     ...span,
+    text: respaced(span.text),
     ...(target && ("url" in target ? { href: target.url } : { to: target.to })),
   }));
 }

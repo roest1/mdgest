@@ -11,6 +11,7 @@ import { OPS } from "pdfjs-dist";
 import { expect, test, vi } from "vitest";
 import { openPdf, type PDFPageProxy } from "src/lib/pdf";
 import { readPage } from "src/lib/read";
+import { structure } from "src/lib/structure";
 import { buildPdf } from "./fixtures/pdf";
 
 const H = 792;
@@ -183,6 +184,103 @@ test("a face that sets only private-use glyphs on a page is an icon font, and is
     "",
     "",
     " x",
+  ]);
+});
+
+test("Chinese type has a space only where the page sets one apart", async () => {
+  // At 12 points a character is 12 wide, and what is left of a run's width
+  // is its spaces'.
+  const run = (str: string, x: number, y: number, width: number) => ({
+    str,
+    transform: [12, 0, 0, 12, x, y],
+    width,
+    height: 12,
+    fontName: "g_d0_f1",
+    dir: "ltr",
+    hasEOL: false,
+  });
+  const { page } = await readPage(
+    standIn({
+      getTextContent: async () => ({
+        items: [
+          // Set loose, a seventh of an em between characters.
+          run("主 营 业务收入", 72, 700, 6 * 12 + 2 * 1.7),
+          // Two names, half an em apart: in one run, and in two.
+          run("车玉明 董海峻", 72, 650, 6 * 12 + 6),
+          run("车玉明", 72, 600, 36),
+          run("董海峻", 114, 600, 36),
+          // A word spread out to its column's width, in one run and in two.
+          run("名 称", 72, 550, 24 + 9),
+          run("名", 72, 500, 12),
+          run("称", 91, 500, 12),
+          // Two runs that a kerned pair leaves a little apart.
+          run("业务", 72, 450, 24),
+          run("收入", 98.5, 450, 24),
+          // A number keeps its spaces.
+          run("自 2024 年起", 72, 400, 3 * 12 + 24 + 8),
+        ],
+        styles: { g_d0_f1: { ascent: 0.9, descent: -0.2, vertical: false } },
+      }),
+    }),
+  );
+  expect(page.lines.map((line) => line.text)).toEqual([
+    "主营业务收入",
+    "车玉明 董海峻",
+    "车玉明 董海峻",
+    "名称",
+    "名称",
+    "业务收入",
+    "自 2024 年起",
+  ]);
+  // The end of a line is no space.
+  const line = { ...page.lines[0], box: { x: 72, y: 80, w: 72, h: 11 } };
+  const below = { ...line, text: "增长", box: { ...line.box, y: 94 } };
+  const { pages } = structure([{ ...page, lines: [line, below] }]);
+  expect(pages[0].blocks.map((block) => block.text)).toEqual([
+    "主营业务收入增长",
+  ]);
+});
+
+test("a cell's lines in Chinese are one text where they wrap, and apart where each is an entry", async () => {
+  const run = (str: string, x: number, y: number) => ({
+    str,
+    transform: [12, 0, 0, 12, x, y],
+    width: 12 * str.length,
+    height: 12,
+    fontName: "g_d0_f1",
+    dir: "ltr",
+    hasEOL: false,
+  });
+  // Two rows of two cells, 100 wide and 40 high, down from 700.
+  const lines = [
+    ...[700, 660, 620].map((y) => [0, 72, y, 1, 272, y]),
+    ...[72, 172, 272].map((x) => [0, x, 700, 1, x, 620]),
+  ];
+  const { page } = await readPage(
+    standIn({
+      getOperatorList: async () => ({
+        fnArray: lines.map(() => OPS.constructPath),
+        argsArray: lines.map((path) => [OPS.stroke, [new Float32Array(path)]]),
+      }),
+      getTextContent: async () => ({
+        items: [
+          run("阶段", 78, 676),
+          run("数据仓库使用", 178, 684),
+          run("情况", 178, 668),
+          run("成熟", 78, 636),
+          run("计分卡", 178, 644),
+          run("数据仓库和报表", 178, 628),
+        ],
+        styles: { g_d0_f1: { ascent: 0.9, descent: -0.2, vertical: false } },
+      }),
+    }),
+  );
+  const said = page.tables![0].rows.map((row) =>
+    row.map((cell) => cell.map((span) => span.text).join("")),
+  );
+  expect(said).toEqual([
+    ["阶段", "数据仓库使用情况"],
+    ["成熟", "计分卡 数据仓库和报表"],
   ]);
 });
 
