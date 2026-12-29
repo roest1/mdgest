@@ -34,6 +34,14 @@ export const keptDir = (b: Benchmark, tool: string) =>
 export const envDir = (project: string) =>
   join(CACHE, "envs", project.replaceAll("/", "-"));
 
+/** The models a tool downloads for itself from Hugging Face. */
+export const MODELS = join(CACHE, "models");
+
+/** The home folder of a project whose Python keeps something there from run
+ *  to run. The others have an empty one. */
+export const homeDir = (project: string) =>
+  join(CACHE, "home", project.replaceAll("/", "-"));
+
 /** A scorer that is a repository of scripts, checked out at its pinned
  *  commit. */
 export const scorerDir = (b: Benchmark) =>
