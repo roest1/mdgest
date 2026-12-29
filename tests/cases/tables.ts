@@ -51,6 +51,14 @@ function grid(pen: Pen, spec: Spec): void {
   }
 }
 
+/** A rule at `y` as Word draws it: a piece for each cell, not quite meeting. */
+function pieces(pen: Pen, y: number, widths: number[], x = X): void {
+  for (const w of widths) {
+    pen.stroke(x, y, x + w - 0.5, y);
+    x += w;
+  }
+}
+
 const PARTS = [
   ["Part", "Stock", "Price"],
   ["Gasket", "12", "4.50"],
@@ -1078,6 +1086,175 @@ export const tables: Case[] = [
       `p ${joined(ARTICLE)}`,
       `p ${joined(OTHER)}`,
       `p ${ARTICLE.map((_, i) => i + 31).join(" ")}`,
+    ],
+  },
+  {
+    name: "tables-ruled-a-cell-at-a-time",
+    about:
+      "Rules drawn a piece for each cell show the columns where the pieces meet, though no line is drawn down: what wraps between two of them is one row.",
+    pages: [
+      (pen) => {
+        [0, 1, 3, 5].forEach((r) => pieces(pen, above(r), [100, 170, 130]));
+        words(pen, {
+          widths: [100, 170, 130],
+          rows: [
+            ["Option", "What it does", "Set by"],
+            ["Drain", "Empties the pump and its", "The group that"],
+            ["", "gauge before a repair", "keeps the pump"],
+            ["Hold", "Keeps the pressure it has", "Anyone with a"],
+            ["", "until the valve opens", "key to the room"],
+          ],
+        });
+      },
+    ],
+    blocks: [
+      "table Option | What it does | Set by / Drain | Empties the pump and its gauge before a repair | The group that keeps the pump / Hold | Keeps the pressure it has until the valve opens | Anyone with a key to the room",
+    ],
+  },
+  {
+    name: "tables-rows-between-pieced-rules",
+    about:
+      "Lines that break off where another word would have fit are rows of their own, though each is as long as the longest of its column.",
+    pages: [
+      (pen) => {
+        [0, 1, 4].forEach((r) => pieces(pen, above(r), [60, 340]));
+        words(pen, {
+          widths: [60, 340],
+          rows: [
+            ["Mark", "Meaning"],
+            ["Buy", "The pump returns over 7% more than the market"],
+            ["Own", "The pump returns within 7% of what the market does"],
+            ["Sell", "The pump returns over 7% less than the market"],
+          ],
+        });
+      },
+    ],
+    blocks: [
+      "table Mark | Meaning / Buy | The pump returns over 7% more than the market / Own | The pump returns within 7% of what the market does / Sell | The pump returns over 7% less than the market",
+    ],
+  },
+  {
+    name: "tables-one-under-the-other",
+    about:
+      "A title between rules, over the heading the table above has too, starts a table of its own, which ends at the frame around both.",
+    pages: [
+      (pen) => {
+        const head = ["", "2024", "2025"];
+        [0, 1, 5].forEach((r) => pieces(pen, above(r), FLOW_WIDTHS));
+        words(pen, {
+          widths: FLOW_WIDTHS,
+          rows: [head, ...FLOWS],
+          right: [1, 2],
+        });
+        pen.text(X + 4, TOP + 5 * ROW, "Volumes by site");
+        pieces(pen, above(6), FLOW_WIDTHS);
+        words(pen, {
+          y: TOP + 6 * ROW,
+          widths: FLOW_WIDTHS,
+          rows: [head, ...FLOWS],
+          right: [1, 2],
+        });
+        pen.stroke(X - 10, above(11), X + 420, above(11));
+      },
+    ],
+    blocks: [
+      table([["", "2024", "2025"], ...FLOWS]),
+      "p Volumes by site",
+      table([["", "2024", "2025"], ...FLOWS]),
+    ],
+  },
+  {
+    name: "tables-one-label-between-rules",
+    about:
+      "A label beside the middle of all the rows between two rules is the label of each of them.",
+    pages: [
+      (pen) => {
+        const across = [80, 110, 110];
+        [0, 1, 5, 9].forEach((r) => pieces(pen, above(r), across));
+        words(pen, {
+          widths: across,
+          rows: [
+            ["Area", "Site", "Flow"],
+            ...[...FLOWS, ...FLOWS].map(([site, flow]) => ["", site, flow]),
+          ],
+        });
+        pen.text(X + 4, TOP + 2.5 * ROW, "Coast");
+        pen.text(X + 4, TOP + 6.5 * ROW, "Inland");
+      },
+    ],
+    blocks: [
+      table([
+        ["Area", "Site", "Flow"],
+        ...FLOWS.map(([site, flow]) => ["Coast", site, flow]),
+        ...FLOWS.map(([site, flow]) => ["Inland", site, flow]),
+      ]),
+    ],
+  },
+  {
+    name: "tables-heading-shaded-a-line-at-a-time",
+    about:
+      "Shading behind each line of a heading that wraps does not part it into rows, nor does a cell's text shaded inside its shading.",
+    pages: [
+      (pen) => {
+        const lines = [
+          ["As a result of the course", "Count", "Percent"],
+          ["able to read a gauge and", "", ""],
+          ["a valve", "", ""],
+        ];
+        const across = [150, 90, 90];
+        let x = X;
+        for (const w of across) {
+          pen.fill(x, above(0), w, 42, 0.8);
+          for (const r of [0, 1, 2])
+            pen.fill(x + 5, above(0) + r * 14, w - 10, 14, 0.85);
+          x += w;
+        }
+        lines.forEach((row, r) =>
+          row.forEach((text, c) => {
+            if (text)
+              pen.text(X + 4 + [0, 150, 240][c], TOP - 1 + r * 14, text);
+          }),
+        );
+        const y = TOP + 42;
+        [0, 1, 2, 3, 4].forEach((r) => pieces(pen, above(r, y), across));
+        words(pen, { y, widths: across, rows: FLOWS });
+      },
+    ],
+    blocks: [
+      table([
+        [
+          "As a result of the course able to read a gauge and a valve",
+          "Count",
+          "Percent",
+        ],
+        ...FLOWS,
+      ]),
+    ],
+  },
+  {
+    name: "tables-not-the-page-over-pieced-rules",
+    about:
+      "A paragraph under a box's edge, over a table with rules a piece for each cell, is not in the table, and nor is the note under it.",
+    pages: [
+      (pen) => {
+        const across = [140, 140, 140];
+        pen.stroke(X, TOP - 20, X + 420, TOP - 20);
+        pen.lines(X, TOP, WIDE);
+        const y = TOP + 100;
+        [0, 1, 5, 6].forEach((r) => pieces(pen, above(r, y), across));
+        words(pen, {
+          y,
+          widths: across,
+          rows: [["Site", "Flow", "Volume"], ...FLOWS],
+          right: [1, 2],
+        });
+        pen.text(X + 4, y + 5 * ROW, "Source: the group");
+      },
+    ],
+    blocks: [
+      `p ${joined(WIDE)}`,
+      table([["Site", "Flow", "Volume"], ...FLOWS]),
+      "p Source: the group",
     ],
   },
   {

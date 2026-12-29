@@ -692,13 +692,15 @@ function apart<R extends Inked>(seg: Seg<R>, columns: Span[]): Seg<R>[] {
 
 /** `rows`, between rules at `breaks`, as a table's rows in `columns`. The
  *  `short` rules are the ones drawn under a heading, over the columns it is
- *  the heading of. */
+ *  the heading of. `goOn` are rows known to be the rest of the one above. */
 function cellsOf<R extends Inked>(
   rows: Seg<R>[][],
   columns: Span[],
   breaks: number[],
   short: Rule[] = [],
+  goOn: Set<Seg<R>[]> = new Set(),
 ): R[][][][] {
+  const known = rows.map((row) => goOn.has(row));
   rows = rows.map((row) => row.flatMap((seg) => apart(seg, columns)));
   const top = (row: Seg<R>[]) => Math.min(...row.map((s) => s.box.y));
   const low = (row: Seg<R>[]) => Math.max(...row.map((s) => bottom(s.box)));
@@ -825,19 +827,20 @@ function cellsOf<R extends Inked>(
     const joined =
       last !== null &&
       part(row) === part(last) &&
-      (head
-        ? under(row) === under(last) &&
-          (under(rows[0]) !== under(last) ||
-            short.some((r) => r.at > midY(row[0].box)) ||
-            (!spans && !spanning(above)))
-        : goesOn.has(row) ||
-          labelGoesOn(above, cells, top(row) - low(last), loose) ||
-          (wraps && lower.includes(r)) ||
-          beside(r, above, cells) ||
-          (cells[key].length === 0 &&
-            filled <= columns.length / 2 &&
-            filled < above.filter((cell) => cell.length).length &&
-            top(row) - low(last) <= Math.max(1.25 * tight, 0.8 * loose)));
+      (known[r] ||
+        (head
+          ? under(row) === under(last) &&
+            (under(rows[0]) !== under(last) ||
+              short.some((r) => r.at > midY(row[0].box)) ||
+              (!spans && !spanning(above)))
+          : goesOn.has(row) ||
+            labelGoesOn(above, cells, top(row) - low(last), loose) ||
+            (wraps && lower.includes(r)) ||
+            beside(r, above, cells) ||
+            (cells[key].length === 0 &&
+              filled <= columns.length / 2 &&
+              filled < above.filter((cell) => cell.length).length &&
+              top(row) - low(last) <= Math.max(1.25 * tight, 0.8 * loose))));
     if (joined) cells.forEach((cell, c) => (above[c] = [...above[c], ...cell]));
     else out.push(cells);
     last = row;
@@ -1453,29 +1456,39 @@ function ruled<R extends Inked>(
 /** Write the label set beside the middle of each group of rows in each of
  *  them, in each of `parts` where that is how they are set: the space
  *  between groups is wider than in one, each has one label, and some label is
- *  not on its group's first line. */
+ *  not on its group's first line. A part with one label is one group. */
 function centered<R extends Inked>(parts: Seg<R>[][][]) {
   parts.forEach((rows, i) => {
     const [first, second] = columnsOf(rows);
-    if (!second || rows.length < 5) return;
+    if (!second || rows.length < 3) return;
+    // Labels that are on lines of their own are in no line's columns.
+    const beside = rows.flat().some(({ box }) => right(box) < first[0]);
+    const [from, to] = beside ? [first[0], first[0]] : [first[1], second[0]];
     if (mathematical(rows.flat().map(textOf))) return;
     // The widest label may be on a line of its own, which shows no column.
-    const own = ({ box }: Seg<R>) => box.x < first[1] && right(box) < second[0];
+    const own = ({ box }: Seg<R>) => box.x < from && right(box) < to;
     const labels = rows.flat().filter(own);
     const body = rows
       .map((row) => row.filter((seg) => !own(seg)))
       .filter((row) => row.length);
-    if (labels.length < 2 || body.length < 2 * labels.length) return;
+    if (!labels.length || body.length < Math.max(3, 2 * labels.length)) return;
+    if (labels.length > 1 && rows.length < 5) return;
+    // Beside a heading's label are lines of cells that wrap, and not rows:
+    // they do not all start in the next column.
+    const next = beside ? first : second;
+    const starts = ([{ box }]: Seg<R>[]) =>
+      box.x < next[1] && right(box) > next[0];
+    if (labels.length === 1 && !body.every(starts)) return;
     const top = (row: Seg<R>[]) => Math.min(...row.map((s) => s.box.y));
     const low = (row: Seg<R>[]) => Math.max(...row.map((s) => bottom(s.box)));
     const steps = body.slice(1).map((row, k) => top(row) - top(body[k]));
     const pitch = median(steps);
     // The widest spaces are the ones between groups, one less than there are.
     const wide = [...steps].sort((a, b) => b - a)[labels.length - 2];
-    if (wide < 1.15 * pitch) return;
+    if (labels.length > 1 && wide < 1.15 * pitch) return;
     const groups: Seg<R>[][][] = [[body[0]]];
     body.slice(1).forEach((row, k) => {
-      if (steps[k] >= wide) groups.push([row]);
+      if (labels.length > 1 && steps[k] >= wide) groups.push([row]);
       else groups[groups.length - 1].push(row);
     });
     if (groups.length !== labels.length) return;
@@ -1605,6 +1618,466 @@ function listed<R extends Inked>(
       h: last.at - rules[0].at,
     },
     cells.flat(3),
+  );
+}
+
+// ---- rules drawn a cell at a time ---------------------------------------------
+
+/** Where one piece of a rule ends and the next starts, at most this far
+ *  apart, is the edge of a cell: the gap under a heading's rules is wider. */
+const JOINT = 2;
+
+/** What is drawn at one height, as pieces end to end: `xs` is where they
+ *  meet, and the ends. */
+interface Chain {
+  at: number;
+  xs: number[];
+  /** Whether it is only edges of shading, and no line. */
+  edge: boolean;
+}
+
+/** A table by its rules alone: where its columns meet, and each rule. */
+interface Jointed {
+  edges: number[];
+  chains: Chain[];
+}
+
+const amid = (xs: number[], x: number) =>
+  xs.some((other) => Math.abs(other - x) <= SNAP);
+
+/** The rules of `across`, each height's pieces end to end. */
+function chainsOf(across: Rule[]): Chain[] {
+  const out: Chain[] = [];
+  for (const level of levels(across)) {
+    const at = median(level.map((r) => r.at));
+    let open: number[] = [];
+    // A cell's shading may have its text's inside it: only the cell's counts,
+    // but not a line drawn over several cells.
+    const within = (p: Rule, q: Rule) =>
+      p !== q &&
+      p.from >= q.from - SNAP / 2 &&
+      p.to <= q.to + SNAP / 2 &&
+      p.to - p.from < q.to - q.from;
+    const nested = level.filter((p) =>
+      level.some(
+        (q) =>
+          within(p, q) &&
+          !level.some(
+            (o) => within(o, q) && (o.from >= p.to - 1 || o.to <= p.from + 1),
+          ),
+      ),
+    );
+    // The shortest first: a line drawn over its own pieces hides the joints.
+    const outer = level.filter((p) => !nested.includes(p));
+    for (const { from, to, edge } of outer.sort(
+      (p, q) => p.from - q.from || p.to - q.to,
+    )) {
+      if (to - from < 2 * SNAP) continue;
+      const end = open.length ? open[open.length - 1] : -Infinity;
+      if (Math.abs(from - end) <= JOINT) {
+        open.push(to);
+        out[out.length - 1].edge &&= edge;
+      } else if (from > end) out.push({ at, xs: (open = [from, to]), edge });
+    }
+  }
+  return out;
+}
+
+/** The tables whose rules are drawn a cell at a time, as Word draws them:
+ *  where the pieces meet is where the columns do, though no line is drawn
+ *  down between them. */
+function jointed(across: Rule[]): Jointed[] {
+  const chains = chainsOf(across);
+  const out: Jointed[] = [];
+  for (const chain of chains) {
+    if (chain.xs.length < 3) continue;
+    const { xs } = chain;
+    const own = out.find(({ edges }) => {
+      const same = xs.filter((x) => amid(edges, x)).length;
+      const inside = (p: number[], q: number[]) =>
+        p[0] >= q[0] - SNAP && p[p.length - 1] <= q[q.length - 1] + SNAP;
+      return same >= 2 && (inside(xs, edges) || inside(edges, xs));
+    });
+    if (own) own.edges = positions([...own.edges, ...xs]);
+    else out.push({ edges: positions(xs), chains: [] });
+  }
+  for (const table of out) {
+    const { edges } = table;
+    // The shading behind some cells' text ends between lines of a cell.
+    const whole = ({ xs }: Chain) =>
+      xs[0] <= edges[1] + SNAP &&
+      xs[xs.length - 1] >= edges[edges.length - 2] - SNAP;
+    table.chains = chains.filter(
+      (chain) =>
+        chain.xs.every((x) => amid(edges, x)) && (!chain.edge || whole(chain)),
+    );
+    // The last rows may end at a frame around several tables.
+    const [left, far] = [edges[0], edges[edges.length - 1]];
+    const low = Math.max(...table.chains.map(({ at }) => at));
+    const frame = across.find(
+      (r) =>
+        !r.edge &&
+        r.at > low + SNAP &&
+        r.from < left + SNAP &&
+        r.to > far - SNAP &&
+        r.to - r.from > far - left + 2 * SNAP,
+    );
+    if (table.chains.length && frame)
+      table.chains.push({ at: frame.at, xs: [left, far], edge: false });
+  }
+  return out.filter(({ edges, chains }) => {
+    if (chains.length < 2) return false;
+    if (chains.some(({ xs, edge }) => !edge && xs.length > 2)) return true;
+    // Shading alone, with lines that run on past it, is behind some of a
+    // table's columns only.
+    const [left, far] = [edges[0], edges[edges.length - 1]];
+    return !across.some(
+      (r) =>
+        !r.edge &&
+        r.at > chains[0].at - SNAP &&
+        r.at < chains[chains.length - 1].at + SNAP &&
+        r.from < left + SNAP &&
+        r.to > far - SNAP &&
+        (r.from < left - CELL_MARGIN || r.to > far + CELL_MARGIN),
+    );
+  });
+}
+
+/** The tables of `runs` whose rules `jointed` finds. */
+function pieced<R extends Inked>(
+  across: Rule[],
+  runs: R[],
+  lay: Lay<R>,
+  cutFrom: Map<R, R>,
+): Found<R>[] {
+  const found: Found<R>[] = [];
+  for (const { edges, chains } of jointed(across)) {
+    const [left, far] = [edges[0], edges[edges.length - 1]];
+    const inner = edges.slice(1, -1);
+    if (far - left < MIN_RULE) continue;
+    const parts = chains.slice(1).map((chain, i) => {
+      const inside = runs.filter(
+        ({ box }) =>
+          midX(box) > left &&
+          midX(box) < far &&
+          midY(box) > chains[i].at &&
+          midY(box) < chain.at,
+      );
+      return inside.length ? segsOf(lay(inside)) : [];
+    });
+    // A cell over several columns has no joint in the rules around it.
+    const over = (seg: Seg<R>, i: number) =>
+      inner.some(
+        (x) =>
+          crossing(seg, x) &&
+          amid(chains[i].xs, x) &&
+          amid(chains[i + 1].xs, x),
+      );
+    const unit = median(parts.flat(2).map((seg) => seg.box.h));
+    const size = median(
+      parts.flat(3).flatMap((seg) => seg.runs.map((r) => r.size)),
+    );
+    const height = (i: number) => chains[i + 1].at - chains[i].at;
+    const joints = (i: number) => chains[i].xs.length > 2;
+    const headed = (rows: Seg<R>[][]) =>
+      rows[0]?.length > 1 ? rows[0].map(textOf).join("|") : null;
+    // A lone line before a heading that was there already: the next table's
+    // title.
+    const again = (i: number) => {
+      const next = headed(parts.slice(i + 1).find((rows) => rows.length) ?? []);
+      return (
+        parts[i].length === 1 &&
+        parts[i][0].length === 1 &&
+        next !== null &&
+        parts.slice(0, i).some((rows) => headed(rows) === next)
+      );
+    };
+    // What is between two tables is not set in their columns: the next one's
+    // title, or a page.
+    const foreign = parts.map((rows, i) => {
+      if (!rows.length) return height(i) > 2 * unit;
+      const segs = rows.flat();
+      const lone = rows.filter((row) => row.length < 2);
+      const words = segs.reduce((sum, seg) => sum + wordCount(seg), 0);
+      const gap = rows.some(
+        (row, k) =>
+          k > 0 &&
+          row[0].box.y - Math.max(...rows[k - 1].map((s) => bottom(s.box))) >
+            FAR * size,
+      );
+      // A title over a drawing, whose lines are no text.
+      const drawing =
+        segs.length === 1 &&
+        Math.max(
+          chains[i + 1].at - bottom(segs[0].box),
+          segs[0].box.y - chains[i].at,
+        ) >
+          FAR * size;
+      const prosy = rows.filter((row) =>
+        row.some((seg) => inner.filter((x) => crossing(seg, x)).length > 1),
+      );
+      return (
+        gap ||
+        drawing ||
+        again(i) ||
+        (rows.length > 2 && prosy.length > 0.5 * rows.length) ||
+        rows.some((row) => CAPTION.test(textOf(row[0]))) ||
+        (rows.length === 1 &&
+          segs.length === 1 &&
+          /[:\uff1a]$/.test(textOf(segs[0]))) ||
+        (lone.length === rows.length && words > ARTICLE) ||
+        ((!joints(i) || !joints(i + 1)) &&
+          rows.length > 2 &&
+          lone.length > 0.5 * rows.length &&
+          new Set(lone.map(([{ box }]) => stretch(edges, midX(box)))).size <
+            2) ||
+        segs.some((seg) => seg.runs.some((r) => r.size > 1.5 * size)) ||
+        rows.filter((row) => row.some((seg) => over(seg, i))).length > 2
+      );
+    });
+    for (let i = 0; i < parts.length;) {
+      if (foreign[i] || !parts[i].length) {
+        i += 1;
+        continue;
+      }
+      let end = i;
+      while (end + 1 < parts.length && !foreign[end + 1]) end += 1;
+      // A lone line under the last rows is a note, or the next table's title.
+      const after = (rows: Seg<R>[][]) =>
+        inner.length > 1 && rows.length === 1 && rows[0].length === 1;
+      const stop = end;
+      while (end > i && (!parts[end].length || after(parts[end]))) end -= 1;
+      const own = chains.slice(i, end + 2);
+      const rows = parts.slice(i, end + 1);
+      const table = joinedAt(own, rows, runs, lay, cutFrom);
+      if (table) found.push(table);
+      i = stop + 1;
+    }
+  }
+  return found;
+}
+
+/** Whether a word of `seg` is on both sides of `x`: by more than a cell's text
+ *  runs over its edge. */
+const crossing = <R extends Inked>(seg: Seg<R>, x: number) =>
+  seg.runs.some(
+    (r) => r.box.x < x - CELL_MARGIN && right(r.box) > x + CELL_MARGIN,
+  );
+
+/** Of the lines of `rows`, what is between two rules, how many break off
+ *  though the next one's first word would have fit: those are rows of their
+ *  own, and the others wrap. `widest` is each column's longest line. */
+function breaksIn<R extends Inked>(
+  rows: Seg<R>[][],
+  edges: number[],
+  widest: number[],
+): { free: number; total: number } {
+  let free = 0;
+  let total = 0;
+  edges.slice(1).forEach((z, c) => {
+    const own = rows.flatMap((row) => {
+      const runs = row
+        .filter(({ box }) => midX(box) > edges[c] && midX(box) < z)
+        .flatMap((seg) => seg.runs);
+      return runs.length ? [{ runs, box: boxOf(runs) }] : [];
+    });
+    const room = z - edges[c] - 1.25 * CELL_MARGIN;
+    own.slice(1).forEach((seg, i) => {
+      const [above, below] = [textOf(own[i]), textOf(seg)];
+      const first = below.search(UNSPACED) === 0 ? 1 : below.search(/ |$/);
+      const word = (seg.box.w * first) / below.length;
+      const need = own[i].box.w + word + 3;
+      // One more word fits beside the longest line: nothing wraps here.
+      const loose = widest[c] + word + 3 < 0.85 * room;
+      total += 1;
+      if (
+        (NUMBER.test(above) && NUMBER.test(below)) ||
+        need < Math.min(room, widest[c]) ||
+        need < 0.75 * room ||
+        loose
+      )
+        free += 1;
+    });
+  });
+  return { free, total };
+}
+
+/** `parts`, what is between each two of `chains`, as a table in the columns
+ *  their pieces are drawn in. */
+function joinedAt<R extends Inked>(
+  chains: Chain[],
+  parts: Seg<R>[][][],
+  runs: R[],
+  lay: Lay<R>,
+  cutFrom: Map<R, R>,
+): Found<R> | null {
+  const edges = positions(chains.flatMap(({ xs }) => xs));
+  const n = edges.length - 1;
+  const [left, far] = [edges[0], edges[n]];
+  const rows = parts.flat();
+  const cut = parts.flatMap((part, i) =>
+    part
+      .flat()
+      .filter((seg) =>
+        edges
+          .slice(1, -1)
+          .some(
+            (x) =>
+              crossing(seg, x) &&
+              amid(chains[i].xs, x) &&
+              amid(chains[i + 1].xs, x),
+          ),
+      ),
+  );
+  if (n < 2 || rows.length < 2 || cut.length > 0.2 * rows.flat().length)
+    return null;
+  // Columns set closer than the rules' pieces are: a heading's rule is over
+  // several of them.
+  const cells = rows.flatMap((row) => row.map(({ box }) => midX(box)));
+  const full = rows.flatMap((row) => [
+    ...new Set(row.map(({ box }) => stretch(edges, midX(box)))),
+  ]);
+  if (cells.length > 1.25 * full.length) return null;
+  // A line in a column that the rules around it leave out is a label over the
+  // rows beside it, unless there are none: then it is a row's title.
+  const titled = parts.some((part, i) => {
+    const [{ xs: over }, { xs: under }] = [chains[i], chains[i + 1]];
+    const out = ({ box }: Seg<R>) =>
+      [over, under].some(
+        (xs) => midX(box) < xs[0] || midX(box) > xs[xs.length - 1],
+      );
+    return part.length > 0 && part.flat().every(out);
+  });
+  const lined = parts.filter((part) => part.length > 1);
+  const widest = edges.slice(1).map((z, c) =>
+    Math.max(
+      0,
+      ...rows
+        .flat()
+        .filter(({ box }) => midX(box) > edges[c] && midX(box) < z)
+        .map(({ box }) => box.w),
+    ),
+  );
+  const several = (part: Seg<R>[][]) => {
+    const { free, total } = breaksIn(part, edges, widest);
+    return total > 1 && free > 0.5 * total;
+  };
+  const apart = lined.filter(several);
+  if (!titled && apart.length <= 0.25 * lined.length) {
+    const web: Rules = { across: [], down: [] };
+    for (const { at, xs } of chains)
+      web.across.push({ at, from: xs[0], to: xs[xs.length - 1], edge: false });
+    parts.forEach((part, i) => {
+      for (const at of edges)
+        if (!part.flat().some((seg) => crossing(seg, at)))
+          web.down.push({
+            at,
+            from: chains[i].at,
+            to: chains[i + 1].at,
+            edge: false,
+          });
+    });
+    return grid(web, runs, lay, cutFrom);
+  }
+  centered(parts);
+  rows.splice(0, rows.length, ...parts.flat());
+  const columns = edges.slice(1).map((z, c): Span => {
+    const a = edges[c];
+    const own = rows
+      .flat()
+      .filter(({ box }) => box.x > a - SNAP && right(box) < z + SNAP);
+    return own.length
+      ? [
+          Math.min(...own.map((s) => s.box.x)),
+          Math.max(...own.map((s) => right(s.box))),
+        ]
+      : [a, z];
+  });
+  // A part whose lines all wrap is one row, and so is a heading over figures.
+  const figures = (part: Seg<R>[][]) =>
+    part.flat().filter((seg) => NUMBER.test(textOf(seg))).length;
+  const whole = new Set(
+    parts.flatMap((part, i) => {
+      const { free, total } = breaksIn(part, edges, widest);
+      const heading =
+        i === 0 &&
+        part.length <= 6 &&
+        figures(part) === 0 &&
+        figures(rows) >= 0.3 * rows.flat().length;
+      return heading || (total > 0 && free <= 0.5 * total) ? part.slice(1) : [];
+    }),
+  );
+  // A heading's shading may end at each of its lines: one that wraps past the
+  // end of it goes on.
+  const goesOn = new Set<number>();
+  for (let i = 1; i < parts.length && chains[i].edge; i++) {
+    const { free, total } = breaksIn(
+      [...parts[i - 1].slice(-1), ...parts[i]],
+      edges,
+      widest,
+    );
+    if (figures(parts.slice(0, i + 1).flat()) || !total || free) break;
+    parts[i].forEach((row) => whole.add(row));
+    goesOn.add(chains[i].at);
+  }
+  const breaks = chains
+    .slice(1, -1)
+    .map(({ at }) => at)
+    .filter((at) => !goesOn.has(at));
+  let top = chains[0].at;
+  // With no rule over it, the heading is above the first: as near it as the
+  // rows are to each other, and something over every column.
+  const line = median(rows.flat().map((seg) => seg.box.h));
+  const above = runs.filter(
+    ({ box }) =>
+      midX(box) > left &&
+      midX(box) < far &&
+      bottom(box) < top + SNAP &&
+      top - bottom(box) < 1.5 * line,
+  );
+  const lines = above.length ? segsOf(lay(above)) : [];
+  const said = columns.filter(([a, z], c) =>
+    rows.flat().some(({ box }) => midX(box) >= a && midX(box) <= z && c < n),
+  );
+  if (
+    parts[0].length > 1 &&
+    lines.length === 1 &&
+    lines[0].length >= Math.max(2, said.length - 1) &&
+    lines[0].every((seg) => wordCount(seg) <= 5) &&
+    new Set(lines[0].map(({ box }) => stretch(edges, midX(box)))).size ===
+      lines[0].length
+  ) {
+    breaks.unshift(top);
+    top = Math.min(...lines[0].map((seg) => seg.box.y));
+    rows.unshift(lines[0]);
+  }
+  // Rows go on past the last rule where it is a total's.
+  let low = chains[chains.length - 1].at;
+  const mids = rows.map((row) => midY(row[0].box));
+  const pitch = median(mids.slice(1).map((y, i) => y - mids[i]));
+  const usual = median(rows.map((row) => figures([row])));
+  const under = runs.filter(
+    ({ box }) => midX(box) > left && midX(box) < far && midY(box) > low,
+  );
+  let last = mids[mids.length - 1];
+  for (const row of under.length && usual > 1 ? segsOf(lay(under)) : []) {
+    const mid = midY(row[0].box);
+    if (
+      mid - last > 1.6 * pitch ||
+      figures([row]) < 0.8 * usual ||
+      row.some((seg) => edges.some((x) => crossing(seg, x)))
+    )
+      break;
+    if (!breaks.includes(low)) breaks.push(low);
+    rows.push(row);
+    last = mid;
+  }
+  if (last > low)
+    low = Math.max(...rows[rows.length - 1].map((s) => bottom(s.box)));
+  return finished(
+    cellsOf(rows, columns, breaks, [], whole),
+    { x: left, y: top, w: far - left, h: low - top },
+    rows.flat().flatMap((s) => s.runs),
   );
 }
 
@@ -2535,6 +3008,7 @@ export function findTables<R extends Inked>(
     shades(web, rules.across, rest, stripes(web)),
   );
   grids(all.filter((web) => !shaded.includes(web)));
+  take(pieced(drawn.across, rest, lay, cutFrom));
   for (const set of framed(rest, lay, frames)) take(ruled(lines, set, lay));
   grids(shaded);
   for (const set of framed(rest, lay, frames)) take(unruled(set, lay));
