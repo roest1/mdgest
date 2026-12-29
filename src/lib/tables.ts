@@ -63,6 +63,10 @@ const BRIDGE = 3;
 const BORDERED = 0.6;
 /** Of a grid's cells, how many must hold text: a chart's few do. */
 const FILLED = 0.35;
+/** Of the cells of a table with no lines, how many must line up with the
+ *  rest of their column. Of the ones found on olmOCR-bench's pages, those
+ *  under this were a dictionary's, a diagram's or a formula's. */
+const ALIGNED = 2 / 3;
 /** Of the cells of a table with no lines, how many must hold text: labels
  *  scattered over a chart line up now and then, and leave the rest blank. */
 const SPARSE = 0.5;
@@ -1110,32 +1114,106 @@ const OUTLINE = /^\d+(?:\.\d+)*\.?$/;
 const MARKER = /^(?:[(]?(?:\d{1,3}|[a-z]|[ivx]{1,4})[.)]|[•▪■●○◦\-–*])$/i;
 
 function unruled<R extends Inked>(runs: R[], lay: Lay<R>): Found<R>[] {
-  return among(segsOf(lay(runs)), 0);
+  const bands = segsOf(lay(runs));
+  const read = paragraphs(bands);
+  return among(
+    bands.map((band) => band.filter((seg) => !read.has(seg))),
+    0,
+    [...read].map((seg) => seg.box),
+  );
+}
+
+/** The stretches of `bands` that are lines of a paragraph. A page set in
+ *  columns has lines of one beside a table in another, on the same
+ *  baselines: taken together, the table's rows would take them in. */
+function paragraphs<R extends Inked>(bands: Seg<R>[][]): Set<Seg<R>> {
+  const sizeOf = (seg: Seg<R>) => median(seg.runs.map((run) => run.size));
+  // Each line goes on from the one just above it that starts or ends where
+  // it does, in type of the same size.
+  const stacks: Seg<R>[][] = [];
+  let open: Seg<R>[][] = [];
+  for (const band of [...bands]
+    .filter((b) => b.length)
+    .sort((p, q) => p[0].box.y - q[0].box.y))
+    for (const seg of band) {
+      const size = sizeOf(seg);
+      open = open.filter(
+        (stack) =>
+          seg.box.y - bottom(stack[stack.length - 1].box) < 2 * size ||
+          sizeOf(stack[stack.length - 1]) > size,
+      );
+      const above = open.find((stack) => {
+        const last = stack[stack.length - 1];
+        const gap = seg.box.y - bottom(last.box);
+        const shared =
+          Math.min(right(last.box), right(seg.box)) -
+          Math.max(last.box.x, seg.box.x);
+        return (
+          gap > -0.5 * size &&
+          gap < size &&
+          Math.abs(sizeOf(last) - size) <= 0.1 * size &&
+          shared >= 0.8 * Math.min(last.box.w, seg.box.w) &&
+          (Math.abs(last.box.x - seg.box.x) <= 2 * size ||
+            Math.abs(right(last.box) - right(seg.box)) <= size)
+        );
+      });
+      if (above) above.push(seg);
+      else {
+        const stack = [seg];
+        stacks.push(stack);
+        open.push(stack);
+      }
+    }
+  return new Set(
+    stacks
+      .filter((stack) => {
+        const box = stack.map((s) => s.box).reduce(union);
+        return (
+          stack.length >= 4 &&
+          prose(
+            stack.map((seg) => [seg]),
+            [box.x, right(box)],
+          )
+        );
+      })
+      .flat(),
+  );
 }
 
 /** The tables among `lines`. Where they turn out to be a page's prose set in
  *  columns, with perhaps a table in one of them or over them all, the lines
- *  are looked at again without the prose: `depth` is how many times. */
-function among<R extends Inked>(lines: Seg<R>[][], depth: number): Found<R>[] {
+ *  are looked at again without the prose: `depth` is how many times. `read`
+ *  is where the lines of the page's paragraphs are, which no row crosses. */
+function among<R extends Inked>(
+  lines: Seg<R>[][],
+  depth: number,
+  read: Box[],
+): Found<R>[] {
   const bands = lines
     .filter((band) => band.length)
     .sort((p, q) => p[0].box.y - q[0].box.y);
   const found: Found<R>[] = [];
   let open: Seg<R>[][] = [];
   const close = () => {
+    const sides = depth < 2 ? parted(open, read) : [open];
+    if (sides.length > 1) {
+      open = [];
+      for (const side of sides) found.push(...among(side, depth + 1, read));
+      return;
+    }
     while (open.length && open[open.length - 1].length < 2) open.pop();
     while (open.length && open[0].length < 2) open.shift();
     const table = open.length >= 3 ? believed(open) : null;
     if (table) found.push(table);
     else if (open.length >= 3 && depth < 2) {
       const columns = columnsOf(open);
-      const read = columns.filter((c) => prose(open, c));
+      const past = columns.filter((c) => prose(open, c));
       const rest = open.map((band) =>
         band.filter(
-          ({ box }) => !read.some(([a, z]) => midX(box) >= a && midX(box) <= z),
+          ({ box }) => !past.some(([a, z]) => midX(box) >= a && midX(box) <= z),
         ),
       );
-      if (read.length) found.push(...among(rest, depth + 1));
+      if (past.length) found.push(...among(rest, depth + 1, read));
     }
     open = [];
   };
@@ -1164,6 +1242,43 @@ function among<R extends Inked>(lines: Seg<R>[][], depth: number): Found<R>[] {
   return found;
 }
 
+/** `rows` as the sets of them that no line of a paragraph parts: what is
+ *  either side of an article is not one table. */
+function parted<R extends Inked>(rows: Seg<R>[][], read: Box[]): Seg<R>[][][] {
+  const segs = rows.flat();
+  const sets = new Joined(segs.length);
+  const number = new Map(segs.map((seg, i) => [seg, i]));
+  const join = (p: Seg<R>, q: Seg<R>) =>
+    sets.join(number.get(p)!, number.get(q)!);
+  let apart = false;
+  rows.forEach((row, r) => {
+    row.slice(1).forEach((seg, i) => {
+      const between = read.some(
+        (box) =>
+          box.x >= right(row[i].box) - SNAP &&
+          right(box) <= seg.box.x + SNAP &&
+          box.y < bottom(seg.box) &&
+          bottom(box) > seg.box.y,
+      );
+      if (between) apart = true;
+      else join(row[i], seg);
+    });
+    for (const seg of row)
+      for (const over of rows[r - 1] ?? [])
+        if (over.box.x < right(seg.box) && right(over.box) > seg.box.x)
+          join(over, seg);
+  });
+  if (!apart) return [rows];
+  const keys = [...new Set(segs.map((_, i) => sets.of(i)))];
+  return keys.length < 2
+    ? [rows]
+    : keys.map((key) =>
+        rows.map((row) =>
+          row.filter((seg) => sets.of(number.get(seg)!) === key),
+        ),
+      );
+}
+
 /** Whether two columns of words are a table's and not a page's: short
  *  entries, nearly all of them in twos, each column starting on one edge and
  *  each entry as an entry does. */
@@ -1181,6 +1296,35 @@ function paired<R extends Inked>(rows: Seg<R>[][], columns: Span[]): boolean {
       words <= 4 * own.length
     );
   });
+}
+
+/** The share of the stretches in `own`, each column's, that line up with
+ *  the most of their column: at the left, in the middle or at the right. */
+function edged<R extends Inked>(own: Seg<R>[][]): number {
+  let on = 0;
+  let all = 0;
+  for (const list of own) {
+    if (list.length < 3) continue;
+    all += list.length;
+    const near = 0.25 * median(list.flatMap((s) => s.runs.map((r) => r.size)));
+    on += Math.max(
+      ...[(b: Box) => b.x, midX, right].map((side) => {
+        const at = list.map((s) => side(s.box));
+        return Math.max(
+          ...at.map((v) => at.filter((w) => Math.abs(w - v) <= near).length),
+        );
+      }),
+    );
+  }
+  return all ? on / all : 1;
+}
+
+/** Whether `list` counts up by one, line after line. */
+function counting<R extends Inked>(list: Seg<R>[]): boolean {
+  const said = list.flatMap((s) => wordsOf(s));
+  const numbers = said.map(Number);
+  const steps = numbers.slice(1).filter((n, i) => n === numbers[i] + 1);
+  return said.length >= 5 && steps.length >= 0.8 * (said.length - 1);
 }
 
 /** `rows` as a table, if they are one: set in columns that hold down the
@@ -1218,6 +1362,8 @@ function believed<R extends Inked>(rows: Seg<R>[][]): Found<R> | null {
     list.length > 2 && list.every((s) => mark.test(textOf(s)));
   const marks = own.filter((list) => marked(list, MARKER));
   if (marks.length > 1 || (marks.length === 1 && n < 3)) return null;
+  // The numbers of a page's lines, down its margins.
+  if (own.every(counting)) return null;
   // A column of numbers may be years, beside figures.
   if (
     own.slice(0, -1).every((list) => marked(list, OUTLINE)) &&
@@ -1238,6 +1384,7 @@ function believed<R extends Inked>(rows: Seg<R>[][]): Found<R> | null {
   }
   const words = segs.reduce((sum, s) => sum + wordCount(s), 0);
   if (words > 3.5 * segs.length) return null;
+  if (edged(own) < ALIGNED) return null;
   // A few rows could line up by chance, unless they leave little blank.
   const full = (rows.length < 5 ? 0.8 : SPARSE) * rows.length * n;
   if (n > 3 * rows.length || segs.length < full) return null;

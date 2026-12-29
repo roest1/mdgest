@@ -67,6 +67,47 @@ const FLOWS = [
 ];
 const FLOW_WIDTHS = [110, 110, 110];
 
+/** Lines of prose that break anywhere, as a narrow column's do. */
+const ARTICLE = Array.from({ length: 8 }, (_, i) =>
+  i % 2
+    ? "kept beside the loading dock now."
+    : "Pumps are inspected yearly, parts",
+);
+const OTHER = Array.from({ length: 8 }, (_, i) =>
+  i % 2
+    ? "grease goes on the pump bearings."
+    : "Any gauge is checked yearly, and",
+);
+
+/** Rows of words, each with where it starts. */
+const SCATTERED: [number, string][][] = [
+  [
+    [0, "Pump"],
+    [110, "gasket"],
+    [230, "yearly"],
+  ],
+  [
+    [14, "Play"],
+    [131, "dry"],
+    [212, "grease"],
+  ],
+  [
+    [5, "Keep"],
+    [98, "gauge"],
+    [249, "parts"],
+  ],
+  [
+    [22, "Log"],
+    [120, "pressure"],
+    [222, "supply"],
+  ],
+  [
+    [10, "Page"],
+    [142, "any"],
+    [238, "group"],
+  ],
+];
+
 const table = (rows: string[][]) =>
   `table ${rows.map((row) => row.join(" | ")).join(" / ")}`;
 
@@ -358,6 +399,26 @@ export const tables: Case[] = [
     pages: [(pen) => words(pen, { widths, rows: PARTS, right: [1, 2] })],
     blocks: [table(PARTS)],
   },
+  {
+    name: "tables-unruled-beside-an-article",
+    about:
+      "A list of figures beside an article, on the article's own baselines, is a table without it, and what is past the article is no column of it.",
+    pages: [
+      (pen) => {
+        FLOWS.forEach(([place, , total], i) => {
+          pen.text(X, TOP + i * LEADING, place);
+          pen.text(X + 60, TOP + i * LEADING, total);
+        });
+        pen.lines(210, TOP, ARTICLE);
+        pen.lines(450, TOP, ["Gaskets kept", "yearly"]);
+      },
+    ],
+    blocks: [
+      table(FLOWS.map(([place, , total]) => [place, total])),
+      `p ${joined(ARTICLE)}`,
+      "p Gaskets kept yearly",
+    ],
+  },
 
   // ---- cells --------------------------------------------------------------------
   {
@@ -470,6 +531,49 @@ export const tables: Case[] = [
   },
 
   // ---- not a table -----------------------------------------------------------
+  {
+    name: "tables-not-line-numbers",
+    about: "The numbers of a page's lines, down both margins, are no table.",
+    pages: [
+      (pen) => {
+        pen.lines(X, TOP, ARTICLE);
+        pen.lines(310, TOP, OTHER);
+        ARTICLE.forEach((_, i) => {
+          pen.text(40, TOP + i * LEADING, `${i + 11}`);
+          pen.text(550, TOP + i * LEADING, `${i + 31}`);
+        });
+      },
+    ],
+    blocks: [
+      `p ${ARTICLE.map((_, i) => i + 11).join(" ")}`,
+      `p ${joined(ARTICLE)}`,
+      `p ${joined(OTHER)}`,
+      `p ${ARTICLE.map((_, i) => i + 31).join(" ")}`,
+    ],
+  },
+  {
+    name: "tables-not-scattered-words",
+    about:
+      "Words with wide spaces between them, that start on no common edge, are a loosely set page's and not a table's.",
+    pages: [
+      (pen) =>
+        SCATTERED.forEach((row, r) =>
+          row.forEach(([x, text]) => pen.text(X + x, TOP + r * ROW, text)),
+        ),
+    ],
+    blocks: [
+      "p Pump Play Keep Log Page",
+      "p gasket dry",
+      "p gauge",
+      "p pressure",
+      "p any",
+      "p yearly",
+      "p grease",
+      "p parts",
+      "p supply",
+      "p group",
+    ],
+  },
   {
     name: "tables-not-two-columns",
     about: "Prose set in two columns is read down each, rules or none.",
