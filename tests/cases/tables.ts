@@ -59,6 +59,28 @@ function pieces(pen: Pen, y: number, widths: number[], x = X): void {
   }
 }
 
+const MARKS = [
+  "Buy: returns over 20% in the next six months",
+  "Hold: returns between 10% and 20% in that time",
+  "Neutral: returns within 10% of the market",
+  "Avoid: returns 10% to 20% under the market",
+  "Sell: returns over 20% less in six months",
+];
+
+/** Two cells, each as the lines it wraps to. */
+const WRAPPED = [
+  [
+    "The pumps are drained once a year",
+    "and their gauges are read against",
+    "the one kept in the office.",
+  ],
+  [
+    "New gaskets are cut here and sent",
+    "to the other sites, packed in sand",
+    "and marked by size.",
+  ],
+];
+
 const PARTS = [
   ["Part", "Stock", "Price"],
   ["Gasket", "12", "4.50"],
@@ -782,7 +804,7 @@ export const tables: Case[] = [
   {
     name: "tables-label-between-two-rows",
     about:
-      "A label level with the space between two rows is on the first, and not a row.",
+      "A label level with the space between two rows is the label of both, and not a row.",
     pages: [
       (pen) => {
         const rows = [["", "Kind", "Flow", "Volume"]];
@@ -796,7 +818,7 @@ export const tables: Case[] = [
       },
     ],
     blocks: [
-      "table  | Kind | Flow | Volume / North | Leased | 12.1 | 340 /  | Bought | 9.4 | 287 / South | Leased | 11.0 | 310 /  | Bought | 8.8 | 265",
+      "table  | Kind | Flow | Volume / North | Leased | 12.1 | 340 / North | Bought | 9.4 | 287 / South | Leased | 11.0 | 310 / South | Bought | 8.8 | 265",
     ],
   },
   {
@@ -1029,6 +1051,49 @@ export const tables: Case[] = [
     ],
   },
   {
+    name: "tables-labels-beside-even-lines",
+    about:
+      "Lines set evenly, with labels beside them, part where each label is at the middle of its own: here every line is a row.",
+    pages: [
+      (pen) => {
+        const lines = [...MARKS, ...MARKS.slice(0, 3)];
+        for (const y of [above(0), above(lines.length)])
+          pen.stroke(X, y, X + 400, y);
+        lines.forEach((line, i) => pen.text(X + 100, TOP + i * ROW, line));
+        pen.text(X + 4, TOP + 2 * ROW, "Pumps");
+        pen.text(X + 4, TOP + 6 * ROW, "Gauges");
+      },
+    ],
+    blocks: [
+      table([
+        ...MARKS.map((line) => ["Pumps", line]),
+        ...MARKS.slice(0, 3).map((line) => ["Gauges", line]),
+      ]),
+    ],
+  },
+  {
+    name: "tables-labels-beside-lines-that-wrap",
+    about:
+      "Lines set evenly beside labels, and full but for the last of each group, are one row a label.",
+    pages: [
+      (pen) => {
+        for (const r of [0, 1, 7]) pieces(pen, above(r), [90, 190]);
+        words(pen, {
+          widths: [90, 190],
+          rows: [["Site", "What is done there"]],
+        });
+        WRAPPED.flat().forEach((line, i) =>
+          pen.text(X + 94, TOP + (i + 1) * ROW, line),
+        );
+        pen.text(X + 4, TOP + 2 * ROW, "North");
+        pen.text(X + 4, TOP + 5 * ROW, "South");
+      },
+    ],
+    blocks: [
+      `table Site | What is done there / North | ${joined(WRAPPED[0])} / South | ${joined(WRAPPED[1])}`,
+    ],
+  },
+  {
     name: "tables-entries-below-a-title",
     about:
       "Entries with a rule under each are a table with the heading above them, and the title between the first two rules is not in it.",
@@ -1256,6 +1321,32 @@ export const tables: Case[] = [
       table([["Site", "Flow", "Volume"], ...FLOWS]),
       "p Source: the group",
     ],
+  },
+  {
+    name: "tables-labels-off-their-line",
+    about:
+      "Labels set a little above their figures, all by as much, are on their line: it is one row and not two.",
+    pages: [
+      (pen) => {
+        for (const r of [0, 1, 9]) pen.stroke(X, above(r), X + 330, above(r));
+        words(pen, {
+          widths: FLOW_WIDTHS,
+          rows: [["", "2024", "2025"]],
+          right: [1, 2],
+        });
+        [...FLOWS, ...FLOWS].forEach(([site, ...figures], i) => {
+          const y = TOP + (i + 1) * ROW;
+          pen.text(X + 4, y - 4, site);
+          words(pen, {
+            y,
+            widths: FLOW_WIDTHS,
+            rows: [["", ...figures]],
+            right: [1, 2],
+          });
+        });
+      },
+    ],
+    blocks: [table([["", "2024", "2025"], ...FLOWS, ...FLOWS])],
   },
   {
     name: "tables-shaded-inside-the-borders",
