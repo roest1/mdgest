@@ -750,6 +750,22 @@ export const tables: Case[] = [
     ],
   },
   {
+    name: "tables-caption-in-the-box",
+    about:
+      "A caption in a box of its own at the top of a grid is above the table, and not its first row.",
+    pages: [
+      (pen) => {
+        grid(pen, { widths, rows: PARTS });
+        pen.text(X + 4, TOP - ROW, "Table 3. Parts in stock");
+        box(pen, X, above(-1), 280, ROW);
+      },
+    ],
+    blocks: [
+      "p Table 3. Parts in stock",
+      `table ${PARTS.map((row) => row.join(" | ")).join(" / ")}`,
+    ],
+  },
+  {
     name: "tables-not-line-numbers",
     about: "The numbers of a page's lines, down both margins, are no table.",
     pages: [

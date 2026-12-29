@@ -379,11 +379,27 @@ function grid<R extends Inked>(
     return null;
   const parted = unparted(runs, [...held.values()], lay, ys, box, cols);
   if (parted) return parted;
+  // A caption in the box, or the page above it where the lines down the
+  // sides start higher than the table does, is not the table's first row.
+  let first = 0;
+  while (first + 2 < rows) {
+    const key = cells.of(at(first, 0));
+    const [r0, c0, r1, c1] = bounds.get(key)!;
+    if (c0 !== 0 || c1 !== cols - 1 || r0 !== r1) break;
+    const lines = laid.get(key) ?? [];
+    const text = lines.flatMap((line) => line.map((run) => run.text)).join(" ");
+    const open = covered(web.across, ys[first], xs[0], xs[cols]) < BORDERED;
+    if (lines.length && !CAPTION.test(text) && !open) break;
+    first += 1;
+    if (lines.length) break;
+  }
+  if (first) box.h -= ys[first] - ys[0];
+  if (first) box.y = ys[first];
   let table = Array.from({ length: rows }, (_, r) =>
     Array.from({ length: cols }, (_, c) => laid.get(cells.of(at(r, c))) ?? []),
   );
   table = table.flatMap((row, r) =>
-    broken(row, xs, ys[r + 1] - ys[r], table, r),
+    r < first ? [] : broken(row, xs, ys[r + 1] - ys[r], table, r),
   );
   // A row or a column of nothing, too thin to be one, is the gap between
   // two lines drawn close: a double border.
