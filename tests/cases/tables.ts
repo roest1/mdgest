@@ -59,6 +59,14 @@ const PARTS = [
 ];
 const widths = [120, 80, 80];
 
+const FLOWS = [
+  ["North", "12.1", "340"],
+  ["South", "9.4", "287"],
+  ["East", "11.0", "310"],
+  ["West", "8.8", "265"],
+];
+const FLOW_WIDTHS = [110, 110, 110];
+
 const table = (rows: string[][]) =>
   `table ${rows.map((row) => row.join(" | ")).join(" / ")}`;
 
@@ -406,6 +414,32 @@ export const tables: Case[] = [
       "| \\*x\\* | <.001 | [25] |",
       "",
     ].join("\n"),
+  },
+
+  // ---- a heading's lines ------------------------------------------------------
+  {
+    name: "tables-heading-of-two-lines",
+    about:
+      "With no rule under it, a heading is the lines before the first with figures in most of the columns that hold them.",
+    pages: [
+      (pen) =>
+        words(pen, {
+          widths: FLOW_WIDTHS,
+          rows: [["", "Mean", "Total"], ["Site", "flow", "volume"], ...FLOWS],
+        }),
+    ],
+    blocks: [table([["Site", "Mean flow", "Total volume"], ...FLOWS])],
+  },
+  {
+    name: "tables-heading-above-the-grid",
+    about: "A heading set just above the lines around the rest is the table's.",
+    pages: [
+      (pen) => {
+        words(pen, { widths: FLOW_WIDTHS, rows: [["Site", "Flow", "Volume"]] });
+        grid(pen, { y: TOP + 20, widths: FLOW_WIDTHS, rows: FLOWS });
+      },
+    ],
+    blocks: [table([["Site", "Flow", "Volume"], ...FLOWS])],
   },
 
   // ---- beside other blocks ----------------------------------------------------
