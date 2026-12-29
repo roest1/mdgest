@@ -87,6 +87,24 @@ const OTHER = Array.from({ length: 8 }, (_, i) =>
     : "Any gauge is checked yearly, and",
 );
 
+/** A list in two columns, the second starting further down. */
+const LISTED = [
+  ["Apples"],
+  ["Beans"],
+  ["Bread (whole grain)"],
+  ["Cabbage", "Pickles"],
+  ["Cottage cheese (low fat)", "Pineapple"],
+  ["Cream", "Popcorn, unsalted"],
+  ["Cucumbers", "Radishes"],
+  ["Kale", "Salsa"],
+];
+
+/** The outline of a box. */
+function box(pen: Pen, x: number, y: number, w: number, h: number): void {
+  for (const at of [y, y + h]) pen.stroke(x, at, x + w, at);
+  for (const at of [x, x + w]) pen.stroke(at, y, at, y + h);
+}
+
 /** Rows of words, each with where it starts. */
 const SCATTERED: [number, string][][] = [
   [
@@ -699,5 +717,56 @@ export const tables: Case[] = [
       },
     ],
     blocks: [`p ${joined(prose(8))}`],
+  },
+  {
+    name: "tables-not-a-diagram-beside-an-article",
+    about:
+      "The labels of a diagram in its frame are no table with the lines of the column beside it.",
+    pages: [
+      (pen) => {
+        box(pen, X, TOP - 20, 220, 110);
+        ["Pump", "Gauge", "Valve", "Drain", "Meter"].forEach((label, i) =>
+          pen.text(X + 10, TOP + i * ROW, label),
+        );
+        pen.text(X + 130, TOP + ROW, "Supply");
+        pen.text(X + 130, TOP + 3 * ROW, "Outlet");
+        ["Parts", "Kept dry", "Yearly", "Gasket", "Grease"].forEach(
+          (label, i) => pen.text(340, TOP + i * ROW, label),
+        );
+      },
+    ],
+    blocks: [
+      "p Pump Gauge Valve",
+      "p Drain",
+      "p Meter",
+      "p Supply",
+      "p Outlet",
+      "p Parts",
+      "p Kept dry Yearly Gasket",
+      "p Grease",
+    ],
+  },
+  {
+    name: "tables-not-a-list-in-a-box",
+    about:
+      "Words listed in two columns in a drawn box are read down each: the box's top and bottom are no table's rules.",
+    pages: [
+      (pen) => {
+        box(pen, X, TOP - 20, 400, 8 * ROW + 10);
+        LISTED.forEach(([a, b], i) => {
+          pen.text(X + 10, TOP + i * ROW, a);
+          if (b) pen.text(X + 220, TOP + i * ROW, b);
+        });
+      },
+    ],
+    blocks: [
+      "p Apples Beans",
+      "p Bread (whole grain) Cabbage Cottage cheese (low fat) Cream",
+      "p Cucumbers",
+      "p Kale",
+      "p Pickles",
+      "p Pineapple Popcorn, unsalted Radishes",
+      "p Salsa",
+    ],
   },
 ];

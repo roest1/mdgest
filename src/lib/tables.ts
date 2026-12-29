@@ -82,6 +82,10 @@ const FAR = 4;
 /** The most a cell's shading stops short of its borders: Word's default
  *  margin is 5.4 points. */
 const CELL_MARGIN = 9;
+/** A box around fewer lines than this is a label's or a row's. */
+const FRAMED = 4;
+/** The most a box's sides are off the ends of its top: a round corner. */
+const CORNER = 24;
 /** Rules whose ends are this close are the rules of one table. */
 const SAME_ENDS = 8;
 
@@ -956,8 +960,22 @@ function aligned<R extends Inked>(rows: R[][][][], c: number): Align {
 /** The caption of the next table, which ends the one above it. */
 const CAPTION = /^(table|tab\.|tableau|tabelle|tabla)\s*[\dIVXA-Z]/i;
 
+/** Whether lines down the page join the ends of two rules that are `box`'s
+ *  top and bottom: the sides of a box, whose corners may be round. */
+function sided(box: Box, down: Rule[]): boolean {
+  const joins = (x: number) => {
+    const near = down.filter((v) => Math.abs(v.at - x) <= CORNER);
+    return near.some(
+      (v) =>
+        Math.min(v.to, bottom(box)) - Math.max(v.from, box.y) >=
+        BORDERED * box.h,
+    );
+  };
+  return joins(box.x) && joins(right(box));
+}
+
 function ruled<R extends Inked>(
-  across: Rule[],
+  { across, down }: Rules,
   runs: R[],
   lay: Lay<R>,
 ): Found<R>[] {
@@ -1066,6 +1084,19 @@ function ruled<R extends Inked>(
       // Between two rules and no more, a line or two set at each side is a
       // page's head or its foot.
       const slight = end === i && columns.length === 2 && rows.length < 4;
+      // Nor do the top and bottom of a box say that what is in it is a table:
+      // it may be a diagram, a list set in two columns or a formula.
+      const texts = rows.flat().map(textOf);
+      const figures = columns.some((_, c) => {
+        const own = rows.flat().filter((s) => nearest(s.box, columns) === c);
+        const numbers = own.filter((s) => NUMBER.test(textOf(s)));
+        return numbers.length >= 0.5 * own.length;
+      });
+      const boxed =
+        parts.slice(i, end + 1).filter((part) => part.length).length === 1 &&
+        ((columns.length === 2 && !figures) ||
+          texts.some((t) => TERM.test(t))) &&
+        sided(box, down);
       const short = across.filter(
         (r) =>
           r.at > box.y + SNAP &&
@@ -1076,7 +1107,7 @@ function ruled<R extends Inked>(
           !set.some((full) => Math.abs(full.at - r.at) <= SNAP),
       );
       const table =
-        columns.length > 1 && rows.length > 1 && !slight
+        columns.length > 1 && rows.length > 1 && !slight && !boxed
           ? finished(
               cellsOf(rows, columns, breaks, short),
               box,
@@ -1153,11 +1184,77 @@ function listed<R extends Inked>(
 // ---- with no lines -----------------------------------------------------------
 
 const NUMBER = /^[^\p{L}]{0,3}\d[\d.,:/%\s–-]*\S{0,3}$/u;
+/** A formula's next term, which starts at its sign. */
+const TERM = /^[=+×÷]\s*\p{L}/u;
 /** A word that is only the dots leading from a label to its figure. */
 const DOTS = /^\.{4,}$/;
 const LEADERS = /\.{4,}|(?:\. ){3,}/;
 const OUTLINE = /^\d+(?:\.\d+)*\.?$/;
 const MARKER = /^(?:[(]?(?:\d{1,3}|[a-z]|[ivx]{1,4})[.)]|[•▪■●○◦\-–*])$/i;
+
+/** The boxes drawn on the page that stand alone: two lines down it, as long
+ *  as each other, one across between them at both ends, and no line that goes
+ *  on from a corner, as a table's do from cell to cell. */
+function framesOf({ across, down }: Rules): Box[] {
+  if (down.length * down.length > DRAWING) return [];
+  const near = (a: number, b: number) => Math.abs(a - b) <= SNAP;
+  const goesOn = (l: Rule, r: Rule) =>
+    across.some(
+      (h) =>
+        (near(h.at, l.from) || near(h.at, l.to)) &&
+        ((h.to > l.at - SNAP && h.from < l.at - SNAP) ||
+          (h.from < r.at + SNAP && h.to > r.at + SNAP)),
+    ) ||
+    down.some(
+      (v) =>
+        (near(v.at, l.at) || near(v.at, r.at)) &&
+        (near(v.to, l.from) || near(v.from, l.to)),
+    );
+  return down.flatMap((l) =>
+    down
+      .filter(
+        (r) =>
+          r.at - l.at > MIN_RULE &&
+          near(l.from, r.from) &&
+          near(l.to, r.to) &&
+          covered(across, l.from, l.at, r.at) > 0.9 &&
+          covered(across, l.to, l.at, r.at) > 0.9 &&
+          !goesOn(l, r),
+      )
+      .map((r) => ({ x: l.at, y: l.from, w: r.at - l.at, h: l.to - l.from })),
+  );
+}
+
+const holds = (frame: Box, { box }: { box: Box }) =>
+  midX(box) > frame.x &&
+  midX(box) < right(frame) &&
+  midY(box) > frame.y &&
+  midY(box) < bottom(frame);
+
+/** `runs` parted by each of the `frames` that has some of a line of the page
+ *  in it and not the rest: a diagram's labels are in its frame, and what is
+ *  level with them beside it is not in their rows. A frame around less than
+ *  two columns is the shading behind one, which its table runs on past. */
+function framed<R extends Inked>(runs: R[], lay: Lay<R>, frames: Box[]): R[][] {
+  if (!frames.length) return [runs];
+  const bands = segsOf(lay(runs));
+  const parting = frames.filter((frame) => {
+    const inside = bands.map((b) => b.filter((seg) => holds(frame, seg)));
+    return (
+      inside.filter((own) => own.length).length >= FRAMED &&
+      inside.some((own) => own.length > 1) &&
+      inside.some((own, i) => own.length && own.length < bands[i].length)
+    );
+  });
+  const sets = new Map<string, R[]>();
+  for (const run of runs) {
+    const key = parting.map((frame) => +holds(frame, run)).join("");
+    const set = sets.get(key);
+    if (set) set.push(run);
+    else sets.set(key, [run]);
+  }
+  return [...sets.values()];
+}
 
 function unruled<R extends Inked>(runs: R[], lay: Lay<R>): Found<R>[] {
   const bands = segsOf(lay(runs));
@@ -1504,8 +1601,15 @@ export function findTables<R extends Inked>(
     const table = grid(web, rest, lay, cutFrom);
     take(table ? [table] : []);
   }
-  take(ruled(merged(drawn.across.filter((r) => !r.edge)), rest, lay));
-  take(unruled(rest, lay));
+  // As they are drawn: made one with a longer line, a frame's side is lost.
+  const frames = framesOf(drawn);
+  const own = (r: Rule) => !r.edge;
+  const lines = {
+    across: merged(drawn.across.filter(own)),
+    down: merged(drawn.down.filter(own)),
+  };
+  for (const set of framed(rest, lay, frames)) take(ruled(lines, set, lay));
+  for (const set of framed(rest, lay, frames)) take(unruled(set, lay));
   for (const table of tables) {
     const heading = headingOf(table, rest, lay);
     if (!heading) continue;
