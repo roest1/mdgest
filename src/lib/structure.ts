@@ -396,20 +396,25 @@ function split(
  * Columns win over bands when a gutter exists, because a paragraph break
  * that happens to line up across two columns is not a reason to read
  * across. */
-function readingOrder(items: Item[], unit: number): number[][] {
+function readingOrder(
+  items: Item[],
+  unit: number,
+  tables: Set<number> = new Set(),
+): number[][] {
   // Sorted by left edge once, for the whole page: a cut hands each group the
   // items in the order it was given them, so every group below this is left
   // to right already and no level has to sort for x again.
   return xyCut(
     [...items].sort(([, a], [, b]) => a.x - b.x),
     unit,
+    tables,
   );
 }
 
 /** The recursion under `readingOrder`, which `items` reaches sorted by left
  *  edge -- the order `cutsOn` needs for the gutters, and the order the cuts
  *  preserve. */
-function xyCut(items: Item[], unit: number): number[][] {
+function xyCut(items: Item[], unit: number, tables: Set<number>): number[][] {
   if (items.length <= 1) return items.length ? [items.map(([i]) => i)] : [];
   const xcuts = cutsOn(
     items,
@@ -418,7 +423,7 @@ function xyCut(items: Item[], unit: number): number[][] {
   );
   if (xcuts.length) {
     return split(items, xcuts, (b) => b.x + b.w / 2).flatMap((g) =>
-      xyCut(g, unit),
+      xyCut(g, unit, tables),
     );
   }
   // The bands want the same sweep down the page, which is the one order a
@@ -427,8 +432,21 @@ function xyCut(items: Item[], unit: number): number[][] {
   const ycuts = cutsOn(byY, ySide, BAND_GAP_RATIO * unit);
   if (ycuts.length) {
     return split(items, ycuts, (b) => b.y + b.h / 2).flatMap((g) =>
-      xyCut(g, unit),
+      xyCut(g, unit, tables),
     );
+  }
+  // A table set close over the columns of a page hides their gutter, and
+  // its own box has no gap under it to cut at. It is a band all the same:
+  // what is above it, what is beside it, what is below.
+  for (const [i, box] of byY) {
+    if (!tables.has(i)) continue;
+    const mid = (b: Box) => b.y + b.h / 2;
+    const parts = [
+      items.filter(([, b]) => mid(b) < box.y),
+      items.filter(([, b]) => mid(b) >= box.y && mid(b) <= box.y + box.h),
+      items.filter(([, b]) => mid(b) > box.y + box.h),
+    ].filter((g) => g.length);
+    if (parts.length > 1) return parts.flatMap((g) => xyCut(g, unit, tables));
   }
   // `byY` is this leaf's own copy, so it sorts in place.
   return [byY.sort(([, a], [, b]) => a.y - b.y || a.x - b.x).map(([i]) => i)];
@@ -602,7 +620,11 @@ export function structure(pages: ReadPage[]): Analysis {
       tabled.has(i) ? [] : [[i, l.box]],
     );
     tables.forEach((t, i) => items.push([page.lines.length + i, t.box]));
-    const order = readingOrder(items, unit).flat();
+    const order = readingOrder(
+      items,
+      unit,
+      new Set(tables.map((_, i) => page.lines.length + i)),
+    ).flat();
     const groups = groupLines(page.lines, order, body, boldMatters);
     /** Whether group `gi` opens with a number and is set as `line` is. Two
      *  such with nothing between are items of a list, whatever either ends

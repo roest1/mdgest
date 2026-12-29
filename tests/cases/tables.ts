@@ -530,6 +530,20 @@ export const tables: Case[] = [
     ],
   },
 
+  {
+    name: "tables-close-over-columns",
+    about:
+      "A table with no space under it, over a page set in columns, does not hide them: each column is read down.",
+    pages: [
+      (pen) => {
+        grid(pen, { widths: [150, 150, 150], rows: PARTS });
+        pen.lines(X, 168, ARTICLE);
+        pen.lines(310, 168, OTHER);
+      },
+    ],
+    blocks: [table(PARTS), `p ${joined(ARTICLE)}`, `p ${joined(OTHER)}`],
+  },
+
   // ---- not a table -----------------------------------------------------------
   {
     name: "tables-not-line-numbers",
