@@ -1346,17 +1346,20 @@ function headedAgain<R extends Inked>(
       .filter(
         (texts) =>
           texts.length >= 3 &&
-          texts.filter((text) => NUMBER.test(text)).length <=
-            0.3 * texts.length,
+          // A heading may have a figure in it: "95% CI".
+          texts.every((text) => LETTERS.test(text)),
       );
-  const own = heading(parts[from]);
+  // Word by word: set close, two columns' headings are one stretch.
+  const words = (rows: Seg<R>[][]) =>
+    heading(rows).map((texts) => texts.join(" ").split(" "));
+  const own = words(parts[from]);
   for (let i = from + 1; i <= to; i++)
-    for (const texts of heading(parts[i]))
+    for (const said of words(parts[i]))
       if (
         own.some(
           (first) =>
-            first.length !== texts.length &&
-            texts.every((text) => first.includes(text)),
+            first.length !== said.length &&
+            said.every((word) => first.includes(word)),
         )
       )
         return i;
@@ -1759,8 +1762,13 @@ function centered<R extends Inked>(
     const over = !whole && besides.every((own) => own !== null);
     if (even && !whole && !over && !body.every(starts)) return;
     grouped.add(i);
+    // A line of that cell alone is none of the group's.
+    const lines = (group: Seg<R>[][], k: number) =>
+      over
+        ? group.filter((row) => row.some((seg) => !besides[k]!.includes(seg)))
+        : group;
     parts[i] = groups.flatMap((group, k) =>
-      group.map((row, r) => {
+      lines(group, k).map((row, r) => {
         const { x, w } = labels[k].box;
         const box = { x, y: row[0].box.y, w, h: row[0].box.h };
         if (whole && r > 0) {

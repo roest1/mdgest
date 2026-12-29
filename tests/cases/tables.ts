@@ -1592,8 +1592,8 @@ export const tables: Case[] = [
     pages: [
       (pen) => {
         const sets = [
-          [4, ["Site", "Cases", "Rate", "Cases", "Rate"]],
-          [2, ["Site", "Cases", "Rate"]],
+          [4, ["Site", "Cases", "95% CI", "Cases", "95% CI"]],
+          [2, ["Site", "Cases", "95% CI"]],
         ] as const;
         let y = TOP;
         for (const [n, heading] of sets) {
@@ -1615,11 +1615,11 @@ export const tables: Case[] = [
     ],
     blocks: [
       table([
-        ["Site", "Cases", "Rate", "Cases", "Rate"],
+        ["Site", "Cases", "95% CI", "Cases", "95% CI"],
         ...FLOWS.map((row) => [row[0], ...FIGURES]),
       ]),
       table([
-        ["Site", "Cases", "Rate"],
+        ["Site", "Cases", "95% CI"],
         ...FLOWS.map((row) => [row[0], ...FIGURES.slice(0, 2)]),
       ]),
     ],
