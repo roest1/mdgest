@@ -408,6 +408,33 @@ export const tables: Case[] = [
     ].join("\n"),
   },
 
+  // ---- beside other blocks ----------------------------------------------------
+  {
+    name: "tables-before-numbered-headings",
+    about:
+      "A table is not counted among the text blocks, and a numbered heading after one is still told from an item by the blocks next to it.",
+    pages: [
+      (pen) => {
+        grid(pen, { widths, rows: PARTS });
+        pen.lines(X, 180, prose(3, 0));
+        pen.text(X, 240, "1. Introduction", { size: 14 });
+        pen.lines(X, 270, prose(3, 3));
+        pen.lines(X, 330, ["2. Grease", "3. Gaskets"], {
+          size: 14,
+          leading: 17,
+        });
+      },
+    ],
+    blocks: [
+      table(PARTS),
+      `p ${joined(prose(3, 0))}`,
+      "h1 1. Introduction",
+      `p ${joined(prose(3, 3))}`,
+      "numbered 2. Grease",
+      "numbered 3. Gaskets",
+    ],
+  },
+
   // ---- not a table -----------------------------------------------------------
   {
     name: "tables-not-two-columns",

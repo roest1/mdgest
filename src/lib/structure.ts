@@ -616,8 +616,9 @@ export function structure(pages: ReadPage[]): Analysis {
       );
     };
     const blocks: Block[] = [];
+    // Counts the text blocks, for their ids. `at`, below, counts tables too.
     let gi = -1;
-    groups.forEach((group) => {
+    groups.forEach((group, at) => {
       const ti = group[0] - page.lines.length;
       if (ti >= 0) {
         blocks.push(tableBlock(page, tables[ti], ti));
@@ -660,8 +661,8 @@ export function structure(pages: ReadPage[]): Analysis {
       const item =
         role &&
         (SENTENCE_END.test(text) ||
-          numberedLike(gi - 1, first) ||
-          numberedLike(gi + 1, first));
+          numberedLike(at - 1, first) ||
+          numberedLike(at + 1, first));
       if (!item && lines.every((l) => isHeading(l, body, boldMatters))) {
         block.role = "heading";
         // A heading has no marker: its number is the first of its words.
