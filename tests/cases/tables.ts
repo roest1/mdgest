@@ -67,6 +67,14 @@ const FLOWS = [
 ];
 const FLOW_WIDTHS = [110, 110, 110];
 
+const MEASURES = [
+  ["Pump gauge A", "3 days 5 hours", "50 hours"],
+  ["Pump gauge B", "4 days 6 hours", "23 hours"],
+  ["Pump gauge C", "3 days 9 hours", "35 hours"],
+  ["Pump gauge D", "5 days 2 hours", "1 minute"],
+  ["Pump gauge E", "5 days 6 hours", "3 hours"],
+];
+
 /** Lines of prose that break anywhere, as a narrow column's do. */
 const ARTICLE = Array.from({ length: 8 }, (_, i) =>
   i % 2
@@ -501,6 +509,58 @@ export const tables: Case[] = [
       },
     ],
     blocks: [table([["Site", "Flow", "Volume"], ...FLOWS])],
+  },
+
+  {
+    name: "tables-grid-rows-in-one-box",
+    about:
+      "Rows with no line between them, their labels led to the figures by dots, are the rows they are, and the dots are no one's words.",
+    pages: [
+      (pen) => {
+        const dots = ".".repeat(20);
+        const rows = FLOWS.map(([place, rate, total]) => [
+          `${place} ${dots}`,
+          rate,
+          total,
+        ]);
+        words(pen, { widths, rows: [["Site", "Rate", "Total"], ...rows] });
+        for (const r of [0, 1, 5]) pen.stroke(X, above(r), X + 280, above(r));
+        for (const x of [0, 120, 200, 280])
+          pen.stroke(X + x, above(0), X + x, above(5));
+      },
+    ],
+    blocks: [table([["Site", "Rate", "Total"], ...FLOWS])],
+  },
+  {
+    name: "tables-unruled-measures",
+    about: "A figure and its unit is as short an entry as a figure alone.",
+    pages: [(pen) => words(pen, { widths: [130, 130, 100], rows: MEASURES })],
+    blocks: [table(MEASURES)],
+  },
+  {
+    name: "tables-label-broken-at-a-hyphen",
+    about: "The rest of a label broken at a hyphen is not a row of its own.",
+    pages: [
+      (pen) => {
+        const rows = [
+          ["Part", "Stock", "Price"],
+          ["Gasket", "12", "4.50"],
+          ["Coupling-", "140", "102.00"],
+          ["sleeve", "", ""],
+          ["Bearing", "8", "19.25"],
+        ];
+        words(pen, { widths, rows });
+        for (const r of [0, 1, 5]) pen.stroke(X, above(r), X + 280, above(r));
+      },
+    ],
+    blocks: [
+      table([
+        ["Part", "Stock", "Price"],
+        ["Gasket", "12", "4.50"],
+        ["Coupling- sleeve", "140", "102.00"],
+        ["Bearing", "8", "19.25"],
+      ]),
+    ],
   },
 
   // ---- beside other blocks ----------------------------------------------------

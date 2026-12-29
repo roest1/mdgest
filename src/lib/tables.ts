@@ -79,6 +79,9 @@ const MIN_RULE = 60;
 /** Rows between two rules further apart than this (× the type's size) are
  *  not one table's: a masthead's scattered lines. */
 const FAR = 4;
+/** The most a cell's shading stops short of its borders: Word's default
+ *  margin is 5.4 points. */
+const CELL_MARGIN = 9;
 /** Rules whose ends are this close are the rules of one table. */
 const SAME_ENDS = 8;
 
@@ -216,11 +219,17 @@ function pieces<R extends Inked>(run: R, edges: number[], lines: Rule[]): R[] {
   );
   const words = run.text.split(" ");
   if (!through.length || words.length < 2) return [run];
+  // Dots that lead from a label to its figure are neither one's words.
+  const said = (word: string) => !DOTS.test(word);
   const unit = w / Math.max(run.text.length, 1);
   const out: { words: string[]; from: number; to: number; col: number }[] = [];
   let at = x;
   for (const word of words) {
     const end = at + word.length * unit;
+    if (!said(word)) {
+      at = end + unit;
+      continue;
+    }
     const col = through.filter((e) => e < (at + end) / 2).length;
     const open = out[out.length - 1];
     if (open?.col === col) {
@@ -229,6 +238,8 @@ function pieces<R extends Inked>(run: R, edges: number[], lines: Rule[]): R[] {
     } else out.push({ words: [word], from: at, to: end, col });
     at = end + unit;
   }
+  // All in one column, it is the run itself still, and is known by that.
+  if (out.length < 2) return [run];
   return out.map((piece) => ({
     ...run,
     text: piece.words.join(" "),
@@ -325,8 +336,7 @@ function grid<R extends Inked>(
     const bands = lay(list);
     // Type set in columns within a box is a page's: an article's frame.
     const set = segsOf(bands);
-    if (set.filter((b) => b.length > 1 && b.every(wordy)).length >= 3)
-      return null;
+    if (set.filter((b) => b.filter(wordy).length > 1).length >= 3) return null;
     const words = set.flat().reduce((sum, seg) => sum + wordCount(seg), 0);
     said += words;
     if (words > ARTICLE) long += words;
@@ -473,7 +483,14 @@ function broken<R extends Inked>(
       const words = cell[i + 1].map((run) => run.text).join(" ");
       const first = words.split(" ")[0].length / Math.max(words.length, 1);
       total += 1;
-      if (boxOf(cell[i]).w + next.w * first + 3 < room) free += 1;
+      // Nor does a figure wrap, or a label led by dots to one.
+      const said = cell[i].map((run) => run.text).join(" ");
+      if (
+        boxOf(cell[i]).w + next.w * first + 3 < room ||
+        LEADERS.test(said) ||
+        (NUMBER.test(said) && NUMBER.test(words))
+      )
+        free += 1;
     }
   });
   if (free < 0.8 * total) return [row];
@@ -481,6 +498,10 @@ function broken<R extends Inked>(
   const most = row.reduce((a, b) => (b.length > a.length ? b : a));
   const mids = most.map((line) => midY(boxOf(line)));
   const pitch = median(mids.slice(1).map((m, i) => m - mids[i]));
+  // And a line above them all is a row too: the units over the figures.
+  const over = row.flat().map((line) => midY(boxOf(line)));
+  if (Math.min(...over) < mids[0] - 0.45 * pitch)
+    mids.unshift(Math.min(...over));
   const out = mids.map(() => row.map((): R[][] => []));
   let off = 0;
   for (let c = 0; c < row.length; c++)
@@ -701,6 +722,7 @@ function cellsOf<R extends Inked>(
             short.some((r) => r.at > midY(row[0].box)) ||
             (!spans && !spanning(above)))
         : goesOn.has(row) ||
+          labelGoesOn(above, cells, top(row) - low(last), loose) ||
           (cells[0].length === 0 &&
             filled <= columns.length / 2 &&
             filled < above.filter((cell) => cell.length).length &&
@@ -710,6 +732,28 @@ function cellsOf<R extends Inked>(
     last = row;
   }
   return out;
+}
+
+/** Whether `cells`, `gap` under the row `above`, are the rest of its label:
+ *  nothing but a first cell that starts as no label does, in lower case,
+ *  under one broken off at a hyphen or a comma. */
+function labelGoesOn<R extends Inked>(
+  above: R[][][],
+  cells: R[][][],
+  gap: number,
+  loose: number,
+): boolean {
+  const said = (line: R[] | undefined) =>
+    (line ?? []).map((run) => run.text).join(" ");
+  return (
+    cells[0].length > 0 &&
+    cells.slice(1).every((cell) => !cell.length) &&
+    gap <= Math.max(loose, 0) + 1 &&
+    /^\p{Ll}/u.test(said(cells[0][0])) &&
+    /[\p{L}\p{N}][-\u2010,]$/u.test(
+      said(above[0]?.[above[0].length - 1]).trim(),
+    )
+  );
 }
 
 /** How many lines a heading with no rule under it is, where it is more than
@@ -1109,6 +1153,8 @@ function listed<R extends Inked>(
 // ---- with no lines -----------------------------------------------------------
 
 const NUMBER = /^[^\p{L}]{0,3}\d[\d.,:/%\s–-]*\S{0,3}$/u;
+/** A word that is only the dots leading from a label to its figure. */
+const DOTS = /^\.{4,}$/;
 const LEADERS = /\.{4,}|(?:\. ){3,}/;
 const OUTLINE = /^\d+(?:\.\d+)*\.?$/;
 const MARKER = /^(?:[(]?(?:\d{1,3}|[a-z]|[ivx]{1,4})[.)]|[•▪■●○◦\-–*])$/i;
@@ -1342,7 +1388,7 @@ function believed<R extends Inked>(rows: Seg<R>[][]): Found<R> | null {
   // Mathematics lines up too, a sign or a letter at a time. A dash is a
   // table's, for a cell with nothing to say.
   const bare = texts.filter(
-    (t) => !/[\p{L}\p{N}]{2}|^[\p{N}\p{Pd}−…]$/u.test(t),
+    (t) => !/[\p{L}\p{N}]{2}|^[\p{N}\p{Pd}−…]$|^\d+\s*:\s*[\d.]+$/u.test(t),
   );
   if (bare.length > 0.3 * texts.length) return null;
   const own = columns.map((_, c) =>
@@ -1374,7 +1420,11 @@ function believed<R extends Inked>(rows: Seg<R>[][]): Found<R> | null {
   // columns lines up as well as a table, but every column of it is words.
   const short = own.slice(1).some((list) => {
     const all = list.reduce((sum, s) => sum + wordCount(s), 0);
-    return list.length >= 3 && all <= 1.7 * list.length;
+    // A figure and its unit is short too: "50 hours", "1 minute".
+    const measured =
+      median(list.map(wordCount)) <= 2 &&
+      list.filter((s) => /\d/.test(textOf(s))).length >= 0.5 * list.length;
+    return list.length >= 3 && (all <= 1.7 * list.length || measured);
   });
   if (!short && !(n === 2 && paired(rows, columns))) return null;
   if (n === 2) {
@@ -1393,6 +1443,22 @@ function believed<R extends Inked>(rows: Seg<R>[][]): Found<R> | null {
     boxOf(segs.flatMap((s) => s.runs)),
     segs.flatMap((s) => s.runs),
   );
+}
+
+/** Whether `r` is the edge of the shading behind a line of text, and not a
+ *  cell's border: Word shades each line of a cell, and stops short of the
+ *  lines drawn at both its sides by the cell's margin. */
+function shading(r: Rule, down: Rule[]): boolean {
+  const beside = (gap: (v: Rule) => number) =>
+    down.some(
+      (v) =>
+        !v.edge &&
+        v.from <= r.at &&
+        v.to >= r.at &&
+        gap(v) > SNAP &&
+        gap(v) < CELL_MARGIN,
+    );
+  return r.edge && beside((v) => r.from - v.at) && beside((v) => v.at - r.to);
 }
 
 // ---- a page -----------------------------------------------------------------
@@ -1429,7 +1495,11 @@ export function findTables<R extends Inked>(
     }
     cutFrom.clear();
   };
-  const rules = { across: merged(drawn.across), down: merged(drawn.down) };
+  const down = merged(drawn.down);
+  const rules = {
+    across: merged(drawn.across).filter((r) => !shading(r, down)),
+    down,
+  };
   for (const web of webs(rules)) {
     const table = grid(web, rest, lay, cutFrom);
     take(table ? [table] : []);

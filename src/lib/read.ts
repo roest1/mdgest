@@ -1174,6 +1174,15 @@ function spansOf(
   }));
 }
 
+/** A cell without the dots that lead from it to the next: the table's own
+ *  columns say what they did. */
+function undotted(spans: Span[]): Span[] {
+  const last = spans[spans.length - 1];
+  const text = last?.text.replace(/\s*(?:\.{4,}|(?:\. ){3,}\.?)\s*$/, "");
+  if (!last || text === last.text) return spans;
+  return [...spans.slice(0, -1), ...(text ? [{ ...last, text }] : [])];
+}
+
 /** The page's lines, in order down it, and its tables. A table's text is
  *  lines too, one for each line of each cell. */
 function readLines(
@@ -1202,7 +1211,9 @@ function readLines(
     tables: tables.map((table, i) => ({
       box: rounded(table.box),
       lines: held[i].map((line) => at.get(line)!).sort((a, b) => a - b),
-      rows: table.rows.map((row) => row.map((cell) => spansOf(cell, linkOf))),
+      rows: table.rows.map((row) =>
+        row.map((cell) => undotted(spansOf(cell, linkOf))),
+      ),
       align: table.align,
     })),
   };
