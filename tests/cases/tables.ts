@@ -182,6 +182,47 @@ function box(pen: Pen, x: number, y: number, w: number, h: number): void {
   for (const at of [x, x + w]) pen.stroke(at, y, at, y + h);
 }
 
+const VALUES = [
+  ["Rating", "Good (kept)"],
+  ["Rent", "USD18.38"],
+  ["Rent next year", "USD24.50"],
+  ["Worth", "USD9.94bn"],
+  ["Traded a day", "USD15.46mn"],
+  ["Parts", "540.85mn"],
+  ["Free to trade", "50%"],
+];
+
+const FIGURES = ["117", "1.22", "129", "1.19"];
+
+const CODES = [
+  ["Residue", "Primer", "Order", "Melts at"],
+  ["603", "S603A_fp", "K1-TGGGTTCCTG", "61"],
+  ["", "S603A_rp", "K1-TGCCTTAGAG", ""],
+  ["608", "S608A_fp", "K1-GCCCATCTGT", "58"],
+  ["", "S608A_rp", "K1-GCCCATCTGA", ""],
+  ["744", "S744A_fp", "K1-CCCAACGCCC", "64"],
+  ["", "S744A_rp", "K1-CCGTGAGCGG", ""],
+];
+
+const DOCKETS = [
+  ["Tree frog of the northern hills", "FWS-R2-ES-2016-0111-0001"],
+  ["Darter of the lower river", "FWS-R6-ES-2016-0113-0001"],
+  ["Black snail of the upper river", "FWS-R4-ES-2016-0112-0001"],
+  ["Tiger beetle of the highlands", "FWS-R4-ES-2016-0114-0001"],
+  ["Cave beetle of the two caves", "FWS-R4-ES-2016-0115-0001"],
+];
+
+/** A parser's steps, numbered. */
+const STEPS = [
+  ["", "Stack", "Input", "Action"],
+  ["1", "a0", "int x", "shift 3"],
+  ["2", "a0 int 3", "x y", "reduce 2"],
+  ["3", "a0 T 2", "x y z", "shift 6"],
+  ["4", "a0 T 2 id", "y z", "reduce 5"],
+  ["5", "a0 T 2 V", "z", "shift 7"],
+  ["6", "a0 D 1", "end", "accept"],
+];
+
 /** Rows of words, each with where it starts. */
 const SCATTERED: [number, string][][] = [
   [
@@ -1408,6 +1449,314 @@ export const tables: Case[] = [
     blocks: [
       `p ${joined(WIDE)}`,
       table([["Site", "Flow", "Volume"], ...FLOWS, ...FLOWS]),
+    ],
+  },
+  {
+    name: "tables-entries-with-a-hanging-indent",
+    about:
+      "With lines only between the columns, an entry starts at a column's edge and its lines that wrap are set in from it.",
+    pages: [
+      (pen) => {
+        const rows: [string[], string[]][] = [
+          [
+            ["Pump house"],
+            ["Read on the first of every month by the", "north crew."],
+          ],
+          [
+            ["Gauge room, with the", "spare parts"],
+            ["Read weekly by the south crew."],
+          ],
+          [
+            ["Drain"],
+            ["Read once a year, when it is dry and the", "gates are shut."],
+          ],
+          [["Valves"], ["Read daily by whoever is there."]],
+        ];
+        pen.text(X + 4, TOP, "Place");
+        pen.text(X + 144, TOP, "Reading");
+        let y = TOP + 24;
+        for (const [name, said] of rows) {
+          for (const [at, lines] of [
+            [X + 4, name],
+            [X + 144, said],
+          ] as const)
+            lines.forEach((line, i) =>
+              pen.text(at + (i ? 10 : 0), y + i * LEADING, line),
+            );
+          y += Math.max(name.length, said.length) * LEADING;
+        }
+        for (const at of [TOP - 12, TOP + 8, y]) pen.stroke(X, at, X + 400, at);
+        pen.stroke(X + 140, TOP - 12, X + 140, y);
+      },
+    ],
+    blocks: [
+      table([
+        ["Place", "Reading"],
+        ["Pump house", "Read on the first of every month by the north crew."],
+        ["Gauge room, with the spare parts", "Read weekly by the south crew."],
+        ["Drain", "Read once a year, when it is dry and the gates are shut."],
+        ["Valves", "Read daily by whoever is there."],
+      ]),
+    ],
+  },
+  {
+    name: "tables-lists-beside-one-label",
+    about:
+      "Lists of different lengths beside one label, in a row with lines around it, are cells of that row.",
+    pages: [
+      (pen) => {
+        const rows = [
+          [
+            "Pumps",
+            ["Oil", "Drain", "Test", "Paint", "Seal", "Log"],
+            ["North", "South", "East"],
+          ],
+          [
+            "Gauges",
+            ["Read", "Clean", "Set", "Swap", "Send", "File"],
+            ["West", "Yard", "Dock"],
+          ],
+        ] as const;
+        let y = TOP;
+        pen.stroke(X, y, X + 300, y);
+        for (const [label, jobs, places] of rows) {
+          pen.text(X + 4, y + 12 + 2.5 * LEADING, label);
+          jobs.forEach((job, i) =>
+            pen.text(X + 104, y + 12 + i * LEADING, job),
+          );
+          places.forEach((place, i) =>
+            pen.text(X + 204, y + 12 + (i + 1) * LEADING, place),
+          );
+          y += 6 * LEADING + 6;
+          pen.stroke(X, y, X + 300, y);
+        }
+        for (const x of [0, 100, 200, 300]) pen.stroke(X + x, TOP, X + x, y);
+      },
+    ],
+    blocks: [
+      table([
+        ["Pumps", "Oil Drain Test Paint Seal Log", "North South East"],
+        ["Gauges", "Read Clean Set Swap Send File", "West Yard Dock"],
+      ]),
+    ],
+  },
+  {
+    name: "tables-labels-and-their-values",
+    about:
+      "Labels on one edge and values that end on another, with no lines, are a table, and it ends at the note under it.",
+    pages: [
+      (pen) => {
+        VALUES.forEach(([label, value], i) => {
+          pen.text(X, TOP + i * ROW, label);
+          pen.text(X + 240 - widthOf(value), TOP + i * ROW, value);
+        });
+        pen.text(
+          X,
+          TOP + VALUES.length * ROW,
+          "The rent is as of the first of May",
+        );
+      },
+    ],
+    blocks: [table(VALUES), "p The rent is as of the first of May"],
+  },
+  {
+    name: "tables-a-panel-with-no-foot",
+    about:
+      "A panel drawn a line at a time down the side of the page keeps its labels and values out of the article beside it.",
+    pages: [
+      (pen) => {
+        const end = TOP - 14 + 8 * ROW;
+        pen.stroke(X - 6, TOP - 14, X + 200, TOP - 14);
+        for (let y = TOP - 14; y < end; y += ROW)
+          for (const x of [X - 6, X + 200]) pen.stroke(x, y, x, y + ROW);
+        VALUES.forEach(([label, value], i) => {
+          pen.text(X, TOP + i * ROW, label);
+          pen.text(X + 194 - widthOf(value), TOP + i * ROW, value);
+        });
+        ["Parts", "Kept dry", "Yearly", "Gasket", "Grease", "Seals"].forEach(
+          (word, i) => pen.text(X + 230 + 20 * (i % 3), TOP + i * ROW, word),
+        );
+      },
+    ],
+    blocks: [
+      table(VALUES),
+      ...["Parts", "Kept dry Yearly", "Gasket", "Grease", "Seals"].map(
+        (word) => `p ${word}`,
+      ),
+    ],
+  },
+  {
+    name: "tables-another-heading-between-the-same-rules",
+    about:
+      "The heading's words again over another number of columns start another table, though the rules go on.",
+    pages: [
+      (pen) => {
+        const sets = [
+          [4, ["Site", "Cases", "Rate", "Cases", "Rate"]],
+          [2, ["Site", "Cases", "Rate"]],
+        ] as const;
+        let y = TOP;
+        for (const [n, heading] of sets) {
+          const step = 400 / (n + 1);
+          pen.stroke(X, y - 12, X + 400, y - 12);
+          [
+            heading,
+            ...FLOWS.map((row) => [row[0], ...FIGURES.slice(0, n)]),
+          ].forEach((row, r) =>
+            row.forEach((text, c) =>
+              pen.text(X + 4 + c * step, y + r * ROW, text),
+            ),
+          );
+          y += 5 * ROW;
+          pen.stroke(X, y - 12, X + 400, y - 12);
+          y += 3;
+        }
+      },
+    ],
+    blocks: [
+      table([
+        ["Site", "Cases", "Rate", "Cases", "Rate"],
+        ...FLOWS.map((row) => [row[0], ...FIGURES]),
+      ]),
+      table([
+        ["Site", "Cases", "Rate"],
+        ...FLOWS.map((row) => [row[0], ...FIGURES.slice(0, 2)]),
+      ]),
+    ],
+  },
+  {
+    name: "tables-pairs-of-codes",
+    about:
+      "A line of codes under one like it is an entry of its own, though the label beside them is only on the first.",
+    pages: [
+      (pen) => {
+        const rows = CODES.map(([label, ...codes]) => [label, ...codes]);
+        rows.forEach((row, r) =>
+          row.forEach((text, c) => {
+            if (text) pen.text(X + 4 + c * 110, TOP + r * LEADING, text);
+          }),
+        );
+        for (const at of [-12, 4, (rows.length - 1) * LEADING + 6])
+          pen.stroke(X, TOP + at, X + 440, TOP + at);
+      },
+    ],
+    blocks: [table(CODES)],
+  },
+  {
+    name: "tables-codes-as-wide-as-their-column",
+    about:
+      "With lines only between the columns, codes are a row each, though the next would not have fit beside one.",
+    pages: [
+      (pen) => {
+        const [label, code] = [X + 4, X + 204];
+        pen.text(label, TOP, "Species");
+        pen.text(code, TOP, "Docket");
+        DOCKETS.forEach(([name, number], i) => {
+          const y = TOP + 24 + i * LEADING;
+          pen.text(label, y, name);
+          pen.text(code, y, number);
+        });
+        const end = TOP + 18 + DOCKETS.length * LEADING;
+        for (const at of [TOP - 12, TOP + 8, end])
+          pen.stroke(X, at, X + 330, at);
+        pen.stroke(X + 200, TOP - 12, X + 200, end);
+      },
+    ],
+    blocks: [table([["Species", "Docket"], ...DOCKETS])],
+  },
+  {
+    name: "tables-below-a-title-in-larger-type",
+    about:
+      "A line alone in larger type parts what is above it from the table below.",
+    pages: [
+      (pen) => {
+        [
+          ["Ada Moss", "Finn Hale"],
+          ["010-88005379", "021-60933133"],
+          ["ada@example.com", "finn@example.com"],
+        ].forEach((row, r) =>
+          row.forEach((text, c) => pen.text(X + c * 130, TOP + r * ROW, text)),
+        );
+        const y = TOP + 3 * ROW + 8;
+        pen.text(X, y, "Basic data", { size: 14 });
+        VALUES.forEach(([label, value], i) => {
+          pen.text(X, y + (i + 1) * ROW, label);
+          pen.text(X + 240 - widthOf(value), y + (i + 1) * ROW, value);
+        });
+      },
+    ],
+    blocks: [
+      "p Ada Moss",
+      "p Finn Hale",
+      "p 010-88005379",
+      "p 021-60933133",
+      "p ada@example.com",
+      "p finn@example.com",
+      "h1 Basic data",
+      table(VALUES),
+    ],
+  },
+  {
+    name: "tables-under-a-watermark",
+    about: "A watermark over a grid is in none of its cells.",
+    pages: [
+      (pen) => {
+        grid(pen, {
+          widths: [100, 100, 100],
+          rows: [["Site", "Flow", "Head"], ...FLOWS, ...FLOWS],
+        });
+        pen.text(X + 40, TOP + 4 * ROW, "DRAFT", { size: 48 });
+      },
+    ],
+    blocks: [table([["Site", "Flow", "Head"], ...FLOWS, ...FLOWS]), "h1 DRAFT"],
+  },
+  {
+    name: "tables-numbered-steps-between-lines",
+    about:
+      "Steps numbered from one, with lines drawn down between their columns, are a table and not a listing.",
+    pages: [
+      (pen) => {
+        STEPS.forEach((row, r) =>
+          row.forEach((text, c) => {
+            if (text)
+              pen.text(X + 4 + c * 100, TOP + r * ROW, text, { face: "mono" });
+          }),
+        );
+        pen.stroke(X, above(1), X + 400, above(1));
+        for (const c of [1, 2, 3])
+          pen.stroke(X + c * 100, above(0), X + c * 100, above(STEPS.length));
+      },
+    ],
+    blocks: [table(STEPS)],
+  },
+  {
+    name: "tables-a-cell-beside-the-label",
+    about:
+      "A cell that wraps beside a group's label is over the group's lines too, and is written in each.",
+    pages: [
+      (pen) => {
+        const rows = MARKS.slice(0, 4);
+        for (const y of [above(0), above(8)]) pen.stroke(X, y, X + 480, y);
+        [0, 4].forEach((from, k) => {
+          pen.text(X + 4, TOP + (from + 1.5) * ROW, ["Pumps", "Gauges"][k]);
+          pen.text(X + 74, TOP + (from + 1) * ROW, "Against the market");
+          pen.text(X + 74, TOP + (from + 2) * ROW, "in the same time");
+          rows.forEach((line, i) =>
+            pen.text(X + 214, TOP + (from + i) * ROW, line),
+          );
+        });
+      },
+    ],
+    blocks: [
+      table(
+        ["Pumps", "Gauges"].flatMap((label) =>
+          MARKS.slice(0, 4).map((line) => [
+            label,
+            "Against the market in the same time",
+            line,
+          ]),
+        ),
+      ),
     ],
   },
   {
