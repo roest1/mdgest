@@ -15,6 +15,7 @@ import {
   StandardFontEmbedder,
   StandardFonts,
   clip,
+  degrees,
   endPath,
   grayscale,
   popGraphicsState,
@@ -45,6 +46,8 @@ export interface Style {
   /** Points above the baseline the run is set on, as `Ts` raises a
    *  superscript. Negative for a subscript. */
   rise?: number;
+  /** Set up the page: a table turned to fit it reads so. */
+  up?: boolean;
 }
 
 type Op =
@@ -59,6 +62,7 @@ type Op =
       text: string;
       size: number;
       face: Face;
+      up?: boolean;
     }
   | {
       kind: "image";
@@ -131,6 +135,7 @@ export class Pen {
       text,
       size: style.size ?? BODY,
       face: style.face ?? "regular",
+      up: style.up,
     });
     return y;
   }
@@ -300,7 +305,13 @@ export async function buildPdf(
       if (op.kind === "text") {
         const font = faces[op.face];
         const x = typeof op.x === "number" ? op.x : end + op.x.gap;
-        page.drawText(op.text, { x, y: PAGE_H - op.y, size: op.size, font });
+        page.drawText(op.text, {
+          x,
+          y: PAGE_H - op.y,
+          size: op.size,
+          font,
+          ...(op.up && { rotate: degrees(90) }),
+        });
         end = x + font.widthOfTextAtSize(op.text, op.size);
       } else if (op.kind === "image") {
         const img = await doc.embedPng(solidPng(op.px[0], op.px[1]));

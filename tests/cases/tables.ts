@@ -624,6 +624,27 @@ export const tables: Case[] = [
 
   // ---- not a table -----------------------------------------------------------
   {
+    name: "tables-sideways",
+    about:
+      "A table turned to run up the page is read as one set across it, and a paragraph beside it is not in its rows.",
+    pages: [
+      (pen) => {
+        FLOWS.forEach((row, r) =>
+          row.forEach((text, c) =>
+            pen.text(TOP + r * ROW, 500 - c * 110, text, { up: true }),
+          ),
+        );
+        for (const x of [-12, 4 * ROW - 12])
+          pen.stroke(TOP + x, 504, TOP + x, 200);
+        pen.lines(300, TOP, ARTICLE);
+      },
+    ],
+    blocks: [
+      `table ${FLOWS.map((row) => row.join(" | ")).join(" / ")}`,
+      `p ${joined(ARTICLE)}`,
+    ],
+  },
+  {
     name: "tables-not-line-numbers",
     about: "The numbers of a page's lines, down both margins, are no table.",
     pages: [

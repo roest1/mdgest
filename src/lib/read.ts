@@ -35,7 +35,7 @@ import {
   type ReadPage,
   type ReadTable,
 } from "./structure";
-import { findTables, type Rules } from "./tables";
+import { findTables, type Rule, type Rules } from "./tables";
 import { figureName } from "./workspace";
 
 export interface Read {
@@ -612,6 +612,11 @@ interface Run {
    *  glyphs stand on. Two runs of one line share it however tall either
    *  one's ink is. */
   base: number;
+  /** The x it starts at on that line: for type set up or down the page, the
+   *  line it stands on. */
+  foot: number;
+  /** Which way it reads: 0 across the page, -1 up it, 1 down it. */
+  turn: -1 | 0 | 1;
   size: number;
   bold: boolean;
   italic: boolean;
@@ -900,13 +905,17 @@ async function readRuns(page: PDFPageProxy): Promise<Run[]> {
           const w = item.width;
           return around([at(0, bottom), at(w, bottom), at(0, top), at(w, top)]);
         })();
-    const base = at(0, 0)[1];
+    const [foot, base] = at(0, 0);
+    const [ahead, along] = [at(1, 0)[0] - foot, at(1, 0)[1] - base];
+    const turn = Math.abs(ahead) > 0.1 ? 0 : along < 0 ? -1 : 1;
     runs.push({
       text,
       lead: raw.startsWith(" "),
       trail: raw.endsWith(" "),
       box,
       base,
+      foot,
+      turn: vertical ? 0 : turn,
       size,
       ...face,
     });
@@ -1220,6 +1229,59 @@ function undotted(spans: Span[]): Span[] {
   return [...spans.slice(0, -1), ...(text ? [{ ...last, text }] : [])];
 }
 
+/** Fewer runs than this set up the page are labels, and not a table. */
+const MIN_TURNED = 12;
+
+/** The tables set sideways on the page: looked for among the runs turned one
+ *  way, in the frame that has them upright, where a table is as any other.
+ *  `box` is where each is on the page, and `home` takes a box there back. */
+function findTurned(runs: Run[], rules: Rules, turn: -1 | 1) {
+  const own = runs.filter((run) => run.turn === turn);
+  if (own.length < MIN_TURNED) return [];
+  // Type that runs up the page has its right at the top and its foot at the
+  // right; type that runs down it, the other way about.
+  const upright = ({ x, y, w, h }: Box): Box =>
+    turn < 0
+      ? { x: -y - h, y: x, w: h, h: w }
+      : { x: y, y: -x - w, w: h, h: w };
+  const home = ({ x, y, w, h }: Box): Box =>
+    turn < 0
+      ? { x: y, y: -x - w, w: h, h: w }
+      : { x: -y - h, y: x, w: h, h: w };
+  const from = new Map(
+    own.map((run) => [
+      {
+        ...run,
+        box: upright(run.box),
+        base: turn < 0 ? run.foot : -run.foot,
+      },
+      run,
+    ]),
+  );
+  // A line across the page is one down it, and the other way about.
+  const flip = ({ from, to, ...rule }: Rule) => ({
+    ...rule,
+    from: -to,
+    to: -from,
+  });
+  const turned: Rules =
+    turn < 0
+      ? {
+          across: rules.down.map(flip),
+          down: rules.across.map((r) => ({ ...r, at: -r.at })),
+        }
+      : {
+          across: rules.down.map((r) => ({ ...r, at: -r.at })),
+          down: rules.across.map(flip),
+        };
+  const { tables } = findTables([...from.keys()], turned, layLines);
+  return tables.map((table) => ({
+    table,
+    home,
+    held: [...new Set(table.rows.flat(3))].map((run) => from.get(run)!),
+  }));
+}
+
 /** The page's lines, in order down it, and its tables. A table's text is
  *  lines too, one for each line of each cell. */
 function readLines(
@@ -1227,29 +1289,50 @@ function readLines(
   rules: Rules,
   links: { box: Box; target: LinkTarget }[],
 ): { lines: Line[]; tables: ReadTable[] } {
-  const { tables, rest } = findTables(runs, rules, layLines);
+  const level = findTables(runs, rules, layLines);
+  // Labels turned to fit a table's narrow columns are not one of their own.
+  const sideways = ([-1, 1] as const)
+    .flatMap((turn) => findTurned(level.rest, rules, turn))
+    .filter(
+      ({ home, table }) =>
+        !level.tables.some(
+          ({ box }) =>
+            overlapX(box, home(table.box)) > 0 &&
+            overlapY(box, home(table.box)) > 0,
+        ),
+    );
+  const held = new Set(sideways.flatMap((found) => found.held));
+  const rest = level.rest.filter((run) => !held.has(run));
+  const tables = [
+    ...level.tables.map((table) => ({ ...table, home: (box: Box) => box })),
+    ...sideways.map(({ table, home }) => ({ ...table, home })),
+  ];
   const lines = layLines(rest).flat().map(lineOf);
-  const linkOf = (run: Run) =>
+  const linkOf = (on: Box) =>
     links.find(
       ({ box }) =>
-        Math.max(0, overlapX(box, run.box)) *
-          Math.max(0, overlapY(box, run.box)) >=
-        LINK_COVER * run.box.w * run.box.h,
+        Math.max(0, overlapX(box, on)) * Math.max(0, overlapY(box, on)) >=
+        LINK_COVER * on.w * on.h,
     )?.target;
-  const held = tables.map((table) => {
-    const own = [...new Set(table.rows.flat(2))].map(lineOf);
-    lines.push(...own);
-    return own;
+  const own = tables.map((table) => {
+    const said = [...new Set(table.rows.flat(2))].map((runs) => {
+      const line = lineOf(runs);
+      return { ...line, box: table.home(line.box) };
+    });
+    lines.push(...said);
+    return said;
   });
   lines.sort(downThePage);
   const at = new Map(lines.map((line, i) => [line, i]));
   return {
     lines,
-    tables: tables.map((table, i) => ({
-      box: rounded(table.box),
-      lines: held[i].map((line) => at.get(line)!).sort((a, b) => a - b),
+    tables: tables.map(({ home, ...table }, i) => ({
+      box: rounded(home(table.box)),
+      lines: own[i].map((line) => at.get(line)!).sort((a, b) => a - b),
       rows: table.rows.map((row) =>
-        row.map((cell) => undotted(spansOf(cell, linkOf))),
+        row.map((cell) =>
+          undotted(spansOf(cell, (run) => linkOf(home(run.box)))),
+        ),
       ),
       align: table.align,
     })),
