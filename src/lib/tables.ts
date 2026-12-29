@@ -479,10 +479,16 @@ function split<R extends Inked>(
         );
         const segs = inside.length ? segsOf(lay(inside)).flat() : [];
         const at = segs.map(({ box }) => stretch(xs, midX(box)));
-        const whole = segs.every(
-          ({ box }, i) =>
-            box.x >= xs[at[i]] - SNAP && right(box) <= xs[at[i] + 1] + SNAP,
+        // One word set wide, a character to a column, is not several cells.
+        const spelled = segs.every(
+          (seg) => textOf(seg).length === 1 && textOf(seg).match(UNSPACED),
         );
+        const whole =
+          !spelled &&
+          segs.every(
+            ({ box }, i) =>
+              box.x >= xs[at[i]] - SNAP && right(box) <= xs[at[i] + 1] + SNAP,
+          );
         if (whole && new Set(at).size > 1)
           cells.part(r * cols + c, end - c + 1);
       }
@@ -542,10 +548,19 @@ function hung<R extends Inked>(row: R[][][]): R[][][][] | null {
   const [first, ...others] = sets;
   if (!first || first.starts.length < 3) return null;
   if (!sets.some((set) => set.hangs)) return null;
-  if (sets.some((set, c) => !set.hangs && set.starts.length < row[c].length))
-    return null;
   const near = (p: Box, q: Box) =>
     Math.abs(midY(p) - midY(q)) <= 0.5 * first.size;
+  // Figures start anywhere, each on its entry's first line.
+  const uneven = sets.some(
+    (set, c) =>
+      !set.hangs &&
+      set.starts.length < row[c].length &&
+      (!c ||
+        !row[c].every((line) =>
+          first.starts.some((box) => near(box, boxOf(line))),
+        )),
+  );
+  if (uneven) return null;
   const level = (box: Box) =>
     others.some((set) => set.starts.some((other) => near(box, other)));
   if (!first.starts.every(level)) return null;
@@ -677,7 +692,7 @@ type Span = [number, number];
 
 /** The columns `rows` are set in, left to right. The rows with the most
  *  stretches show them; a stretch over several is one that spans them. */
-function columnsOf<R>(rows: Seg<R>[][]): Span[] {
+function columnsOf<R extends Inked>(rows: Seg<R>[][]): Span[] {
   const spans: Span[] = [];
   const meets = (b: Box) =>
     spans.filter(([a, z]) => Math.min(z, right(b)) - Math.max(a, b.x) > 0);
@@ -710,7 +725,22 @@ function columnsOf<R>(rows: Seg<R>[][]): Span[] {
   const own = alone.filter((b) => Math.abs(b.x - start) <= SNAP);
   if (own.length > 1 && own.length === alone.length)
     spans.push([start, Math.max(...own.map(right))]);
-  return spans.sort((p, q) => p[0] - q[0]);
+  spans.sort((p, q) => p[0] - q[0]);
+  // A heading at the middle of two columns, and narrower than the space
+  // between them, is in no column of its own.
+  const [top] = rows;
+  return spans.filter(([a, z], c) => {
+    const [before, after] = [spans[c - 1], spans[c + 1]];
+    if (c < 2 || !after || spans.length < 5) return true;
+    const own = rows.flat().filter(({ box }) => midX(box) > a && midX(box) < z);
+    const middle = (before[0] + after[1]) / 2;
+    return !(
+      own.length === 1 &&
+      top.includes(own[0]) &&
+      LETTERS.test(textOf(own[0])) &&
+      Math.abs(midX(own[0].box) - middle) <= 0.6 * own[0].box.h
+    );
+  });
 }
 
 /** The columns a stretch is in: the one it is most in, or each of the
@@ -802,8 +832,14 @@ function cellsOf<R extends Inked>(
   const group = upper.some(
     (row, i) => i > 0 && row[0].runs[0] === upper[i - 1][0].runs[0],
   );
+  // Nor are rows of figures, where the heading is in a table above.
+  const counted =
+    upper.length > 1 &&
+    columns.length > 3 &&
+    upper.every((row) => row.filter(figure).length > 0.5 * row.length);
   const ruledHead =
     !group &&
+    !counted &&
     rows.some((row) => part(row) !== first) &&
     (upper.length <= 4 ||
       (upper.length <= 6 && !upper.flat().some((seg) => figure(seg))));
@@ -828,6 +864,100 @@ function cellsOf<R extends Inked>(
         )
       : [];
     return over.length ? over : within(seg.box, columns);
+  };
+  /** The columns a stretch alone on its line is over by being set at the
+   *  middle of them: all, or all but the labels'. */
+  const across = (row: Seg<R>[], next: Seg<R>[] | undefined, head: boolean) => {
+    const n = columns.length;
+    if (row.length !== 1 || n < 4 || NUMBER.test(textOf(row[0]))) return null;
+    const { box } = row[0];
+    const from = [0, 1].find((c) => {
+      const [a, z] = [columns[c][0], columns[n - 1][1]];
+      return Math.abs(midX(box) - (a + z) / 2) <= 0.015 * (z - a);
+    });
+    if (from === undefined || box.x <= columns[0][1]) return null;
+    const own = columns.filter(
+      ([a, z]) => Math.min(z, right(box)) - Math.max(a, box.x) > 0,
+    );
+    // At the middle of one column too, it may be that one's alone.
+    const wide = own.length !== 1 || box.w > 1.5 * (own[0][1] - own[0][0]);
+    const over = columns.map((_, c) => c).slice(from);
+    if (!head) return wide ? over : null;
+    const at = next?.map((seg) => nearest(seg.box, columns)) ?? [];
+    const each = over.slice(from ? 0 : 1).every((c) => at.includes(c));
+    const under = next?.find(({ box: b }) => Math.abs(midX(b) - midX(box)) < 6);
+    return each && (wide || !under || figure(under)) ? over : null;
+  };
+  /** The columns each stretch of a heading's line is over by being set at
+   *  the middle of them, where that leaves none of the columns without a
+   *  heading: null for one that is over its own only. `next` is the line
+   *  under it, and `above` what the line close over it has, if there is one. */
+  const amidst = (
+    row: Seg<R>[],
+    next: Seg<R>[] | undefined,
+    above: { seg: Seg<R>; over: number[] }[],
+  ): (number[] | null)[] => {
+    const size = median(row.flatMap((s) => s.runs.map((r) => r.size)));
+    // Each line of a heading that wraps is set at the same middle.
+    const rest = row.map(
+      (seg) =>
+        above.find(
+          (own) =>
+            own.over.length > 1 &&
+            Math.abs(midX(own.seg.box) - midX(seg.box)) <= 0.3 * size &&
+            row.every(
+              (other) =>
+                other === seg ||
+                !own.over.includes(nearest(other.box, columns)),
+            ),
+        )?.over ?? null,
+    );
+    if (!next || rest.some(Boolean)) return rest;
+    const own = row.map((seg) => nearest(seg.box, columns));
+    const under = columns.map((_, c) =>
+      next.filter((seg) => nearest(seg.box, columns) === c),
+    );
+    const bare = columns.flatMap((_, c) =>
+      c > 0 &&
+      under[c].length === 1 &&
+      !own.includes(c) &&
+      !above.some(({ over }) => over.includes(c))
+        ? [c]
+        : [],
+    );
+    if (!bare.length) return rest;
+    const spans = row.map((seg, i) => {
+      let best: number[] | null = null;
+      const free = (c: number) => c === own[i] || bare.includes(c);
+      if (under[own[i]].length !== 1) return best;
+      for (let a = own[i]; a > 0 && free(a); a--)
+        for (let z = own[i]; z < columns.length && free(z); z++) {
+          if (z === a) continue;
+          const [first, last] = [under[a][0].box, under[z][0].box];
+          const mids = [
+            (first.x + right(last)) / 2,
+            (midX(first) + midX(last)) / 2,
+            (columns[a][0] + columns[z][1]) / 2,
+          ];
+          const on = mids.some(
+            (x) => Math.abs(midX(seg.box) - x) <= 0.6 * size,
+          );
+          if (on && (!best || z - a >= best.length))
+            best = Array.from({ length: z - a + 1 }, (_, k) => a + k);
+        }
+      return best;
+    });
+    const all = spans.flatMap((span) => span ?? []);
+    // At the middle of one column too, it may be the first line of that one's
+    // heading, as the others in its line are of theirs.
+    const wraps =
+      spans.some((span) => span && span.length % 2) &&
+      spans.some((span, i) => !span && own[i] > 0 && under[own[i]].length > 0);
+    return !wraps &&
+      new Set(all).size === all.length &&
+      bare.every((c) => all.includes(c))
+      ? spans
+      : rest;
   };
   const heads = ruledHead || bare ? 0 : headLines(rows, columns);
   const lowest = ruledHead ? upper.length - 1 : heads - 1;
@@ -911,18 +1041,34 @@ function cellsOf<R extends Inked>(
       })
     );
   };
+  const { hanging, begun } = hangingIn(rows, columns, lowest + 1);
   const out: R[][][][] = [];
   let last: Seg<R>[] | null = null;
+  let heading: { seg: Seg<R>; over: number[] }[] = [];
   for (const [r, row] of rows.entries()) {
     const head = (part(row) === first && ruledHead) || r < heads;
-    const placed = row.map((seg) =>
-      head ? headed(seg) : within(seg.box, columns),
-    );
+    const whole = across(row, rows[r + 1], head);
+    const close =
+      last !== null &&
+      under(row) === under(last) &&
+      top(row) - low(last) < 0.6 * row[0].box.h;
+    const middle = head ? amidst(row, rows[r + 1], close ? heading : []) : [];
+    const placed = row.map((seg, i) => {
+      const own = head ? headed(seg) : within(seg.box, columns);
+      if (own.length > 1 && head) return own;
+      return whole ?? middle[i] ?? own;
+    });
+    const goesOver =
+      close &&
+      row.some(
+        (_, i) => middle[i] && heading.some(({ over }) => over === middle[i]),
+      );
+    heading = head ? row.map((seg, i) => ({ seg, over: placed[i] })) : [];
     const cells = columns.map((): R[][] => []);
     row.forEach((seg, i) => {
       // Only a heading is written over every column it covers. A label in
       // the body that runs on over the next column is its own column's.
-      const over = head ? placed[i] : [nearest(seg.box, columns)];
+      const over = head || whole ? placed[i] : [nearest(seg.box, columns)];
       for (const c of over) {
         if (cells[c].length) cells[c][0] = [...cells[c][0], ...seg.runs];
         else cells[c].push(seg.runs);
@@ -939,12 +1085,15 @@ function cellsOf<R extends Inked>(
           ? under(row) === under(last) &&
             (under(rows[0]) !== under(last) ||
               short.some((r) => r.at > midY(row[0].box)) ||
+              goesOver ||
               (!spans && !spanning(above)))
           : goesOn.has(row) ||
+            hanging.has(row) ||
             labelGoesOn(above, cells, top(row) - low(last), loose) ||
             (wraps && lower.includes(r)) ||
             beside(r, above, cells) ||
             (cells[key].length === 0 &&
+              !begun.has(row) &&
               !(filled > 1 && entry(row, cells, above)) &&
               filled <= columns.length / 2 &&
               filled < above.filter((cell) => cell.length).length &&
@@ -1025,6 +1174,100 @@ function uncrowded<R extends Inked>(
     const label = [...seg.runs.slice(0, -1), ...rest.runs];
     return [{ runs: label, box: boxOf(label) }, last];
   });
+}
+
+/** Of the lines of `rows` from the one numbered `first` on, where they are
+ *  set with a hanging indent: the `hanging` ones, the rest of the row above,
+ *  whose text in each column is set in from where its entries start, and that
+ *  of the label from where that row's label does; and the ones that have
+ *  `begun` an entry. */
+function hangingIn<R extends Inked>(
+  rows: Seg<R>[][],
+  columns: Span[],
+  first: number,
+): { hanging: Set<Seg<R>[]>; begun: Set<Seg<R>[]> } {
+  const hanging = new Set<Seg<R>[]>();
+  const begun = new Set<Seg<R>[]>();
+  const body = rows.slice(first);
+  const size = median(body.flat().flatMap((s) => s.runs.map((r) => r.size)));
+  const set = (by: number) => by >= 0.5 * size && by <= 2.5 * size;
+  const inColumn = (row: Seg<R>[], c: number) =>
+    row.filter((seg) => nearest(seg.box, columns) === c);
+  // Each column's entries, if they and what is set in are all it has.
+  const starts = columns.map((_, c) => {
+    const xs = body.flatMap((row) => inColumn(row, c).map((s) => s.box.x));
+    if (!c || xs.length < 4) return null;
+    const a = Math.min(...xs);
+    const more = xs.filter((x) => x - a > 1);
+    const step = median(more) - a;
+    const alike = more.filter((x) => Math.abs(x - a - step) <= 1);
+    return more.length > 1 &&
+      set(step) &&
+      alike.length >= 0.9 * more.length &&
+      more.length < 0.75 * xs.length
+      ? a
+      : null;
+  });
+  // A list in a cell hangs too, and the lines around it do not start entries.
+  const bulleted = body
+    .flat()
+    .some((seg) => MARKER.test(wordsOf(seg)[0] ?? ""));
+  const setIn = (segs: Seg<R>[]) =>
+    segs.every((seg) => {
+      const a = starts[nearest(seg.box, columns)];
+      return a !== null && set(seg.box.x - a);
+    });
+  let row: Seg<R>[] | null = null;
+  body.forEach((line, i) => {
+    const label = inColumn(line, 0)[0];
+    const own = row && inColumn(row, 0)[0];
+    const next = body[i + 1] && inColumn(body[i + 1], 0)[0];
+    const above = body[i - 1];
+    const near =
+      !!above &&
+      Math.min(...line.map((s) => s.box.y)) -
+        Math.max(...above.map((s) => bottom(s.box))) <
+        0.6 * size;
+    const rest = line.filter((seg) => seg !== label);
+    // Set in under a row with something in it, and no parent of what follows.
+    const labels =
+      !label ||
+      (!!own &&
+        !!row &&
+        row.length > 1 &&
+        set(label.box.x - own.box.x) &&
+        (rest.length > 0 ||
+          !next ||
+          setIn(body[i + 1].filter((seg) => seg !== next)) ||
+          next.box.x < label.box.x - 1));
+    if (near && row && labels && setIn(rest)) hanging.add(line);
+    else {
+      row = line;
+      const starting = ({ box }: Seg<R>) => {
+        const a = starts[nearest(box, columns)];
+        return a !== null && box.x - a <= 1;
+      };
+      if (rest.some(starting) && !bulleted) begun.add(line);
+    }
+  });
+  // Or it wraps onto the line its figures are on, which is set in.
+  body.slice(1).forEach((line, i) => {
+    const above = body[i];
+    const [label, own] = [inColumn(line, 0)[0], inColumn(above, 0)[0]];
+    const next = body[i + 2] && inColumn(body[i + 2], 0)[0];
+    if (
+      label &&
+      own &&
+      above.length === 1 &&
+      line.length > 1 &&
+      set(label.box.x - own.box.x) &&
+      /^\p{Ll}/u.test(textOf(label)) &&
+      label.box.y - bottom(own.box) < 0.6 * size &&
+      (!next || next.box.x < label.box.x - 1)
+    )
+      hanging.add(line);
+  });
+  return { hanging, begun };
 }
 
 /** Whether `cells`, `gap` under the row `above`, are the rest of its label:
@@ -1157,8 +1400,7 @@ function headingOf<R extends Inked>(
       (r) =>
         r.at > low - SNAP &&
         r.at < top + SNAP &&
-        midX(band[0].box) > r.from &&
-        midX(band[0].box) < r.to &&
+        band.some(({ box }) => midX(box) > r.from && midX(box) < r.to) &&
         r.to - r.from < 0.8 * table.box.w,
     );
     const own =
@@ -1274,7 +1516,19 @@ function finished<R extends Inked>(
         ...row.slice(c + 2),
       ]);
   }
-  if (rows.length < least || rows[0].length < 2) return null;
+  if (!rows.length || rows[0].length < 2) return null;
+  // Where the figures are from is a note under the table, though the lines
+  // around it or its shading may go on past it.
+  const last = rows[rows.length - 1];
+  const said = [...new Set(last.map((cell) => cell[0]))].filter(Boolean);
+  const text = last.flat(2).map((run) => run.text);
+  if (rows.length > 2 && said.length === 1 && SOURCE.test(text[0]?.trim())) {
+    rows = rows.slice(0, -1);
+    const own = boxOf(last.flat(2));
+    const low = Math.max(...rows.flat(3).map((run) => bottom(run.box)));
+    if (own.y > low - SNAP) box = { ...box, h: low - box.y };
+  }
+  if (rows.length < least) return null;
   const inside = new Set(rows.flat(3));
   const around = runs.filter((r) => inside.has(r));
   if (around.length < (least === 1 ? 3 : 4)) return null;
@@ -1308,6 +1562,9 @@ function aligned<R extends Inked>(rows: R[][][][], c: number): Align {
 /** The caption of the next table, which ends the one above it. */
 const CAPTION =
   /^(?:(?:table|tab\.|tableau|tabelle|tabla)\s*[\dIVXA-Z]|图?表\s*\d)/i;
+
+/** What a note of where a table's figures are from starts with. */
+const SOURCE = /^(?:(?:data )?sources?\s*:|(?:数据|资料|图表)来源)/i;
 
 /** Whether lines down the page join the ends of two rules that are `box`'s
  *  top and bottom: the sides of a box, whose corners may be round. */
@@ -1444,6 +1701,32 @@ function ruled<R extends Inked>(
       if (open && r.from <= open.to + 20) open.to = Math.max(open.to, r.to);
       else rules.push((open = { ...r }));
     }
+  }
+  // Two tables side by side may have rules at one height, no further apart
+  // than a heading's pieces: other rules end where each of the two does.
+  const ends = (from: number, to: number) =>
+    rules.some(
+      (r) =>
+        Math.abs(r.from - from) <= SNAP &&
+        Math.abs(r.to - to) <= SNAP &&
+        to - from >= 2 * MIN_RULE,
+    );
+  for (const r of [...rules]) {
+    const own = across.filter(
+      (p) =>
+        Math.abs(p.at - r.at) <= SNAP / 2 && p.from >= r.from && p.to <= r.to,
+    );
+    const cut = own.find(
+      (p) =>
+        ends(r.from, p.to) &&
+        own.some((q) => q.from > p.to && ends(q.from, r.to)),
+    );
+    if (!cut) continue;
+    const next = Math.min(
+      ...own.filter((q) => q.from > cut.to).map((q) => q.from),
+    );
+    rules.push({ ...r, from: next });
+    r.to = cut.to;
   }
   const sets: Rule[][] = [];
   for (const r of rules) {
@@ -3350,6 +3633,90 @@ function level<R extends Inked>(lay: Lay<R>): Lay<R> {
   };
 }
 
+/** Make one of each two of `tables` where the lower goes on from the upper:
+ *  in the same columns, with no heading of its own, and between them nothing
+ *  or one line, the title of what follows. Returns `rest` without the titles
+ *  it takes. */
+function continued<R extends Inked>(
+  tables: Found<R>[],
+  rest: R[],
+  lay: Lay<R>,
+): R[] {
+  const said = (cell: R[][]) =>
+    cell
+      .flat()
+      .map((run) => run.text)
+      .join(" ")
+      .trim();
+  const figures = (row: R[][][]) =>
+    row.filter((cell) => NUMBER.test(said(cell))).length;
+  const spans = ({ rows }: Found<R>) =>
+    rows[0].map((_, c): Span | null => {
+      const own = rows.flatMap((row) =>
+        row[c].length &&
+        row[c][0] !== row[c - 1]?.[0] &&
+        row[c][0] !== row[c + 1]?.[0]
+          ? row[c].flat()
+          : [],
+      );
+      return own.length ? [boxOf(own).x, right(boxOf(own))] : null;
+    });
+  for (let i = 0; i < tables.length; i++)
+    for (let j = 0; j < tables.length; j++) {
+      const [upper, lower] = [tables[i], tables[j]];
+      const n = lower.rows[0].length;
+      if (i === j || upper.rows[0].length !== n || n < 3) continue;
+      const pitch = lower.box.h / lower.rows.length;
+      const gap = lower.box.y - bottom(upper.box);
+      if (gap < -SNAP || gap > 2.5 * pitch) continue;
+      const usual = median(lower.rows.map(figures));
+      // Years are figures too, and a heading.
+      const first = lower.rows[0].map(said);
+      const heads =
+        first.slice(1).every((text) => /^(?:19|20)\d\d\D{0,2}$/.test(text)) ||
+        upper.rows.some((row) => row.map(said).join("|") === first.join("|"));
+      if (usual < 0.5 * n || figures(lower.rows[0]) < 0.8 * usual || heads)
+        continue;
+      const [p, q] = [spans(upper), spans(lower)];
+      const same = p.every((own, c) => {
+        const other = q[c];
+        return (
+          !own ||
+          !other ||
+          (Math.min(own[1], other[1]) > Math.max(own[0], other[0]) &&
+            q.every((s, k) => k === c || !s || s[0] > own[1] || s[1] < own[0]))
+        );
+      });
+      if (!same) continue;
+      const between = rest.filter(
+        ({ box }) =>
+          midY(box) > bottom(upper.box) - SNAP &&
+          midY(box) < lower.box.y + SNAP &&
+          right(box) > lower.box.x &&
+          box.x < right(lower.box),
+      );
+      const lines = between.length ? segsOf(lay(between)) : [];
+      const title = lines[0]?.[0];
+      if (lines.length > 1 || (lines[0]?.length ?? 0) > 1) continue;
+      if (!title && gap > 0.5 * pitch) continue;
+      if (title && (CAPTION.test(textOf(title)) || wordCount(title) > 8))
+        continue;
+      if (title) {
+        const cell = [title.runs];
+        upper.rows.push(lower.rows[0].map(() => cell));
+        rest = rest.filter((run) => !title.runs.includes(run));
+      }
+      upper.rows.push(...lower.rows);
+      upper.box = union(upper.box, lower.box);
+      upper.align = lower.align;
+      tables.splice(j, 1);
+      // What it goes on in may be anywhere in the list.
+      i = -1;
+      break;
+    }
+  return rest;
+}
+
 /** Every table on a page, and the runs that are in none. */
 export function findTables<R extends Inked>(
   runs: R[],
@@ -3450,6 +3817,21 @@ export function findTables<R extends Inked>(
   const grids = (some: Rules[]) => {
     for (const web of some) {
       const table = grid(web, rest, lay, cutFrom);
+      // A frame with a table drawn in it is not one, unless it has more in it.
+      const around =
+        table &&
+        tables.some(
+          ({ box, rows }) =>
+            box.x > table.box.x + SNAP &&
+            right(box) < right(table.box) - SNAP &&
+            box.y > table.box.y + SNAP &&
+            bottom(box) < bottom(table.box) - SNAP &&
+            rows.flat().length >= table.rows.flat().length,
+        );
+      if (around) {
+        cutFrom.clear();
+        continue;
+      }
       // One row is a table with a heading above it, if lines are drawn around
       // it: shading may be the first of a table's stripes.
       if (table?.rows.length === 1) {
@@ -3463,7 +3845,13 @@ export function findTables<R extends Inked>(
       } else take(table ? [table] : []);
     }
   };
-  const all = webs(rules).map(lined);
+  // What is drawn inside another's lines first.
+  const extent = ({ across: h, down: v }: Rules) =>
+    (Math.max(...h.map((r) => r.to)) - Math.min(...h.map((r) => r.from))) *
+    (Math.max(...v.map((r) => r.to)) - Math.min(...v.map((r) => r.from)));
+  const all = webs(rules)
+    .map(lined)
+    .sort((p, q) => extent(p) - extent(q));
   const stripes = (web: Rules) =>
     between.down.some((added) =>
       web.down.some(
@@ -3479,6 +3867,7 @@ export function findTables<R extends Inked>(
   grids(shaded);
   for (const set of framed(rest, lay, frames)) take(unruled(set, lay));
   for (const table of tables) head(table);
+  rest = continued(tables, rest, lay);
   const parts = tables.map(abreast);
   return {
     tables: parts.flatMap((part) => part.tables),

@@ -67,6 +67,14 @@ const MARKS = [
   "Sell: returns over 20% less in six months",
 ];
 
+/** Five columns, for headings over some of them. */
+const YARDS = [
+  ["Yard", "North", "South", "East", "West"],
+  ["Spring", "12.5", "14.1", "9.8", "11.2"],
+  ["Summer", "10.3", "11.9", "8.4", "10.6"],
+  ["Autumn", "13.7", "15.2", "10.1", "12.4"],
+];
+
 /** Two cells, each as the lines it wraps to. */
 const WRAPPED = [
   [
@@ -1758,6 +1766,187 @@ export const tables: Case[] = [
         ),
       ),
     ],
+  },
+  {
+    name: "tables-title-over-every-column",
+    about:
+      "A title at the middle of the table, wider than the column it is over, is written in every column, as a merged cell is.",
+    pages: [
+      (pen) => {
+        const cols = [100, 60, 60, 60, 60];
+        words(pen, { widths: cols, rows: [YARDS[0]] });
+        words(pen, { y: TOP + 2 * ROW, widths: cols, rows: YARDS.slice(1) });
+        const title = "Flow through each yard, by quarter";
+        pen.text(X + 157 - widthOf(title) / 2, TOP + ROW, title);
+        for (const r of [0, 1, 5]) pen.stroke(X, above(r), X + 340, above(r));
+      },
+    ],
+    blocks: [
+      table([
+        YARDS[0],
+        YARDS[0].map(() => "Flow through each yard, by quarter"),
+        ...YARDS.slice(1),
+      ]),
+    ],
+  },
+  {
+    name: "tables-heading-amid-its-columns",
+    about:
+      "Headings set at the middle of the columns they are over, with no rule under them, are the headings of each.",
+    pages: [
+      (pen) => {
+        const cols = [100, 60, 60, 60, 60];
+        words(pen, { y: TOP + ROW, widths: cols, rows: YARDS });
+        for (const [text, x] of [
+          ["Uphill", 148],
+          ["Downhill", 267],
+        ] as const)
+          pen.text(X + x - widthOf(text) / 2, TOP, text);
+        for (const r of [0, 2, 5]) pen.stroke(X, above(r), X + 340, above(r));
+      },
+    ],
+    blocks: [
+      table([["", "Uphill", "Uphill", "Downhill", "Downhill"], ...YARDS]),
+    ],
+  },
+  {
+    name: "tables-heading-that-only-wraps",
+    about:
+      "The first line of a heading that wraps is its own column's, though that is the middle one, where another in its line is over a column of its own.",
+    pages: [
+      (pen) => {
+        const cols = [100, 60, 60, 60, 60];
+        const rows = [["", "", "", "Mean", "Total"], ...YARDS];
+        words(pen, { widths: cols, rows });
+        for (const r of [0, 2, 5]) pen.stroke(X, above(r), X + 340, above(r));
+      },
+    ],
+    blocks: [
+      table([
+        ["Yard", "North", "South", "Mean East", "Total West"],
+        ...YARDS.slice(1),
+      ]),
+    ],
+  },
+  {
+    name: "tables-labels-that-hang",
+    about:
+      "A label's second line, set in from its first with nothing beside it, is the rest of it.",
+    pages: [
+      (pen) => {
+        const rows = [
+          ["Part", "Count", "Weight"],
+          ["Impeller, bronze", "4", "12.5"],
+          ["(with its key)", "", ""],
+          ["Shaft", "2", "30.1"],
+          ["Bearing, sealed", "8", "1.2"],
+          ["(front and rear,", "", ""],
+          ["both greased)", "", ""],
+          ["Coupling", "2", "4.4"],
+        ];
+        rows.forEach((row, r) => {
+          const y = TOP + r * LEADING;
+          pen.text(X + (/^[(b]/.test(row[0]) ? 14 : 4), y, row[0]);
+          if (row[1]) pen.text(X + 184, y, row[1]);
+          if (row[2]) pen.text(X + 244, y, row[2]);
+        });
+        for (const y of [-12, 3, 7 * LEADING + 5])
+          pen.stroke(X, TOP + y, X + 300, TOP + y);
+      },
+    ],
+    blocks: [
+      table([
+        ["Part", "Count", "Weight"],
+        ["Impeller, bronze (with its key)", "4", "12.5"],
+        ["Shaft", "2", "30.1"],
+        ["Bearing, sealed (front and rear, both greased)", "8", "1.2"],
+        ["Coupling", "2", "4.4"],
+      ]),
+    ],
+  },
+  {
+    name: "tables-side-by-side-with-a-rule-level",
+    about:
+      "Two tables side by side are two, though the rule under both is at one height.",
+    pages: [
+      (pen) => {
+        const cols = [100, 60, 60];
+        words(pen, { widths: cols, rows: FLOWS });
+        const y = TOP + (FLOWS.length - 3) * ROW;
+        words(pen, { x: X + 235, y, widths: cols, rows: PARTS.slice(1) });
+        for (const r of [0, 1, FLOWS.length])
+          pen.stroke(X, above(r), X + 220, above(r));
+        for (const r of [0, 1, 3])
+          pen.stroke(X + 235, above(r, y), X + 455, above(r, y));
+      },
+    ],
+    blocks: [table(FLOWS), table(PARTS.slice(1))],
+  },
+  {
+    name: "tables-in-a-frame",
+    about: "A table drawn in a frame around the page's text is the table.",
+    pages: [
+      (pen) => {
+        pen.lines(X, TOP, prose(3));
+        grid(pen, { x: X + 60, y: TOP + 80, widths: FLOW_WIDTHS, rows: FLOWS });
+        const low = TOP + 80 + FLOWS.length * ROW + 10;
+        pen.text(X + 350, TOP, "Plan of the yard");
+        pen.text(X, low + 12, "Sheet 4");
+        for (const y of [TOP - 20, low, low + 20])
+          pen.stroke(X - 10, y, X + 440, y);
+        for (const x of [X - 10, X + 340, X + 440])
+          pen.stroke(x, TOP - 20, x, low + 20);
+      },
+    ],
+    blocks: [
+      `p ${joined(prose(3))}`,
+      "p Plan of the yard",
+      table(FLOWS),
+      "p Sheet 4",
+    ],
+  },
+  {
+    name: "tables-going-on-under-a-title",
+    about:
+      "Rows with no heading of their own, in the columns of the table above them, go on from it, and the line between is their title.",
+    pages: [
+      (pen) => {
+        const cols = [100, 60, 60, 60, 60];
+        grid(pen, { widths: cols, rows: YARDS });
+        const y = TOP + YARDS.length * ROW;
+        const later = [
+          ["Spring", "13.1", "15.0", "10.2", "11.8"],
+          ["Summer", "11.4", "12.2", "9.0", "10.9"],
+        ];
+        pen.text(X + 4, y, "After the repairs");
+        grid(pen, { y: y + ROW, widths: cols, rows: later });
+      },
+    ],
+    blocks: [
+      table([
+        ...YARDS,
+        YARDS[0].map(() => "After the repairs"),
+        ["Spring", "13.1", "15.0", "10.2", "11.8"],
+        ["Summer", "11.4", "12.2", "9.0", "10.9"],
+      ]),
+    ],
+  },
+  {
+    name: "tables-source-under-the-rows",
+    about:
+      "Where the figures are from is a note under the table, though the lines around it go on past it.",
+    pages: [
+      (pen) => {
+        const cols = [100, 60, 60, 60, 60];
+        grid(pen, { widths: cols, rows: YARDS });
+        const y = TOP + YARDS.length * ROW;
+        pen.text(X + 4, y, "Source: the yard's own books");
+        for (const x of [0, 340])
+          pen.stroke(X + x, above(0, y), X + x, above(1, y));
+        pen.stroke(X, above(1, y), X + 340, above(1, y));
+      },
+    ],
+    blocks: [table(YARDS), "p Source: the yard's own books"],
   },
   {
     name: "tables-not-a-listing",
