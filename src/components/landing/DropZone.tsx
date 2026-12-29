@@ -184,7 +184,6 @@ export function DropZone({
         type="file"
         multiple
         className="hidden"
-        // @ts-expect-error non-standard attribute, no React typing
         webkitdirectory=""
       />
 
