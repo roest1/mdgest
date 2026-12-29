@@ -189,17 +189,22 @@ function asPrinted(url: string): string {
 
 /** `escapeText` for text no link is around, where a printed address links
  *  itself. GFM reads one as it stands, backslashes and all, so an escape
- *  inside it goes into the address: `a\_b` is a page that is not there. */
-function escapeAround(text: string): string {
+ *  inside it goes into the address: `a\_b` is a page that is not there.
+ *  `words` escapes what is around the addresses, and `address` writes one. */
+function escapeAround(
+  text: string,
+  words: (text: string, opens: boolean) => string = escapeText,
+  address: (url: string) => string = (url) => url,
+): string {
   let out = "";
   let at = 0;
   for (const { 0: found, index } of text.matchAll(PRINTED_URL)) {
     const url = asPrinted(found);
     if (!url) continue;
-    out += escapeText(text.slice(at, index), at === 0) + url;
+    out += words(text.slice(at, index), at === 0) + address(url);
     at = index + url.length;
   }
-  return out + escapeText(text.slice(at), at === 0);
+  return out + words(text.slice(at), at === 0);
 }
 
 /** The text with the characters that would read as markup escaped: what
@@ -298,7 +303,12 @@ function cellText(cell: Cell[], heading: boolean): string {
     .map(({ text, bold, italic, target }) => {
       const [, before, words, after] = /^(\s*)([\s\S]*?)(\s*)$/.exec(text)!;
       if (!words) return before;
-      let said = escapeCell(words, whole, plain);
+      const escape = (t: string) => escapeCell(t, whole, plain);
+      // A `|` ends a cell even inside an address, and `\|` there is a `|` on
+      // GitHub but a backslash in the pane. `%7C` is the same page in both.
+      let said = target
+        ? escape(words)
+        : escapeAround(words, escape, (url) => url.replaceAll("|", "%7C"));
       if (target)
         said = `[${said}](${linkTarget(target).replaceAll("|", "%7C")})`;
       if (bold) said = `**${said}**`;

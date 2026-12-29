@@ -820,3 +820,36 @@ test("a cell reads back as it is printed", () => {
     expect(cells, md).toEqual([text, "end"]);
   }
 });
+
+test("a printed address in a cell links to the address printed, and a `|` in one does not end the cell", () => {
+  const printed: [text: string, goes: string[], shown?: string][] = [
+    ["https://example.com/a_b_c", ["https://example.com/a_b_c"]],
+    ["https://example.com/~x/~y *d*", ["https://example.com/~x/~y"]],
+    [
+      "see www.example.com/a|b_c_d",
+      ["http://www.example.com/a%7Cb_c_d"],
+      "see www.example.com/a%7Cb_c_d",
+    ],
+    // GFM links none here, a `_` in the last two parts of the host.
+    ["http://my_host/*a*", []],
+  ];
+  for (const bold of [false, true])
+    for (const [text, goes, shown = text] of printed) {
+      const cell = [{ text, bold, italic: false }];
+      const table = tabled(STOCK);
+      const [only] = table.pages;
+      const made = only.blocks.map((b) =>
+        b.table
+          ? { ...b, table: { ...b.table, rows: [b.table.rows[0], [cell, []]] } }
+          : b,
+      );
+      const md = emit(
+        { ...table, pages: [{ ...only, blocks: made }] },
+        "doc.assets/",
+      );
+      const tree = toHast(md.text);
+      const written = textOf(tree.children.at(-1)!).trim();
+      expect(written.endsWith(shown), md.text).toBe(true);
+      expect(tree.children.flatMap(linksIn), md.text).toEqual(goes);
+    }
+});
