@@ -7,12 +7,19 @@
 
 import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync } from "node:fs";
+import {
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  writeFileSync,
+} from "node:fs";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { availableParallelism } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { MODELS, outDir } from "./cache.ts";
+import { boxedNode } from "./box.ts";
+import { envDir, MODELS, outDir } from "./cache.ts";
 import {
   stem,
   type FileRun,
@@ -250,38 +257,37 @@ function poppler(): string {
   return said.stderr.split("\n")[0].replace("pdftotext version ", "").trim();
 }
 
-/** A peer that is a pinned Python project at `tools/<name>`, with a
- *  `convert.py` that takes a job. What it made of a dataset revision is
- *  kept, and it runs again only for inputs it has not converted yet --
- *  until the revision changes, or what the peer is: its version, the lock
- *  it is installed from, its `convert.py`, which holds its settings, or
- *  the `peer.py` they all share.
- *
- *  `version` asks the peer what it is before anything kept is believed:
- *  the package of its own name in its environment, unless it is not a
- *  package at all, as the system's `pdftotext` is not, which no lock
- *  pins.
- *
- *  `models` is Python that has the peer download the models it reads with,
- *  run beside its `convert.py` once for each version of it. It is done
- *  before the peer is given a document, because then it has no network. */
-function peer(
-  name: string,
-  { version, models }: { version?: () => string; models?: string } = {},
-): Tool {
-  const project = `tools/${name}`;
-  const file = (path: string) =>
-    fileURLToPath(new URL(`${project}/${path}`, import.meta.url));
+/** A file of the peer at `tools/<name>`. */
+const peerFile = (name: string, path: string) =>
+  fileURLToPath(new URL(`tools/${name}/${path}`, import.meta.url));
+
+/** How a peer is run. */
+interface Runner {
+  /** The files that make it what it is, beside its version: the lock it is
+   *  installed from, and what it is run by, which holds its settings. */
+  pins: string[];
+  /** Asks the peer what it is, before anything kept is believed. */
+  version(): string;
+  /** Converts the job in the file `job`, in the box, writing only to
+   *  `out`. `version` is the one it gave. */
+  run(job: string, out: string, version: string): void;
+}
+
+/** A peer: a pinned project at `tools/<name>` that takes a job. What it
+ *  made of a dataset revision is kept, and it runs again only for inputs
+ *  it has not converted yet -- until the revision changes, or what the
+ *  peer is: its version, or one of its `pins`. */
+function peer(name: string, runner: Runner): Tool {
   return {
     name,
     async convert(b, pdfs, files) {
       const out = outDir(b, name);
       const at = join(out, "kept.json");
       const hash = createHash("sha256");
-      for (const path of ["uv.lock", "convert.py", "../peer.py"])
-        hash.update(await readFile(file(path))).update("\0");
+      for (const path of runner.pins)
+        hash.update(await readFile(peerFile(name, path))).update("\0");
       const pins = hash.digest("hex");
-      const now = version ? version() : installed(project, name);
+      const now = runner.version();
       let kept: Kept | null = existsSync(at)
         ? (JSON.parse(await readFile(at, "utf8")) as Kept)
         : null;
@@ -298,22 +304,6 @@ function peer(
       }
       const todo = files.filter((f) => !kept?.files[f]);
       if (todo.length) {
-        if (models) {
-          const have = join(MODELS, `${name}-${now}`);
-          if (!existsSync(have)) {
-            console.log(`${name}: fetching its models`);
-            setUp(
-              project,
-              [
-                "-c",
-                `import sys; sys.path.insert(0, sys.argv[1])\n${models}`,
-                file("."),
-              ],
-              { HF_HOME: MODELS },
-            );
-            await writeFile(have, "");
-          }
-        }
         console.log(`${name}: converting ${todo.length} PDFs`);
         const job = await writeJob(out, {
           pdfs,
@@ -321,11 +311,7 @@ function peer(
           files: todo,
           run: "run.json",
         });
-        python(project, [file("convert.py"), job], {
-          show: true,
-          write: [out],
-          env: { HF_HOME: MODELS, HF_HUB_OFFLINE: "1" },
-        });
+        runner.run(job, out, now);
         const run = JSON.parse(
           await readFile(join(out, "run.json"), "utf8"),
         ) as PeerRun;
@@ -346,15 +332,104 @@ function peer(
   };
 }
 
+/** A peer in Python: a uv project, with a `convert.py`.
+ *
+ *  `version` is the version of the package of its own name in its
+ *  environment, unless it is not a package at all, as the system's
+ *  `pdftotext` is not, which no lock pins.
+ *
+ *  `models` is Python that has the peer download the models it reads with,
+ *  run beside its `convert.py` once for each version of it. It is done
+ *  before the peer is given a document, because then it has no network. */
+function pythonPeer(
+  name: string,
+  { version, models }: { version?: () => string; models?: string } = {},
+): Tool {
+  const project = `tools/${name}`;
+  return peer(name, {
+    pins: ["uv.lock", "convert.py", "../peer.py"],
+    version: version ?? (() => installed(project, name)),
+    run(job, out, now) {
+      const have = join(MODELS, `${name}-${now}`);
+      if (models && !existsSync(have)) {
+        console.log(`${name}: fetching its models`);
+        setUp(
+          project,
+          [
+            "-c",
+            `import sys; sys.path.insert(0, sys.argv[1])\n${models}`,
+            peerFile(name, "."),
+          ],
+          { HF_HOME: MODELS },
+        );
+        writeFileSync(have, "");
+      }
+      python(project, [peerFile(name, "convert.py"), job], {
+        show: true,
+        write: [out],
+        env: { HF_HOME: MODELS, HF_HUB_OFFLINE: "1" },
+      });
+    },
+  });
+}
+
+/** Runs `command`, its output to the terminal. */
+function ran(command: string, args: string[], cwd?: string) {
+  const done = spawnSync(command, args, {
+    cwd,
+    stdio: ["ignore", "inherit", "inherit"],
+  });
+  if (done.error) throw done.error;
+  if (done.status !== 0)
+    throw new Error(`${command} ${args.join(" ")} ended with ${done.status}`);
+}
+
+/** A peer in JavaScript: a `package.json` and its `bun.lock`, with a
+ *  `convert.js`. All three are copied to an environment in the cache, as
+ *  the Python ones have. The packages are installed there with the
+ *  network, before any document is read; the reading is in the box. What
+ *  its packages only offer (`optionalDependencies`) is left out: a peer
+ *  names what it needs of that itself. */
+function nodePeer(name: string): Tool {
+  const env = envDir(`tools/${name}`);
+  const files = ["package.json", "bun.lock", "convert.js"];
+  return peer(name, {
+    pins: files,
+    version() {
+      mkdirSync(env, { recursive: true });
+      for (const path of files)
+        copyFileSync(peerFile(name, path), join(env, path));
+      ran(
+        "bun",
+        [
+          "install",
+          "--silent",
+          "--frozen-lockfile",
+          "--ignore-scripts",
+          "--omit=optional",
+        ],
+        env,
+      );
+      const at = join(env, "node_modules", name, "package.json");
+      return (JSON.parse(readFileSync(at, "utf8")) as { version: string })
+        .version;
+    },
+    run: (job, out) =>
+      ran(...boxedNode([join(env, "convert.js"), job], { write: [out] })),
+  });
+}
+
 export const TOOLS: Tool[] = [
   mdgest,
-  peer("pymupdf4llm"),
-  peer("markitdown"),
-  peer("docling", {
+  pythonPeer("pymupdf4llm"),
+  pythonPeer("markitdown"),
+  pythonPeer("docling", {
     models:
       "import convert; convert.converter.initialize_pipeline(convert.InputFormat.PDF)",
   }),
-  peer("pdftotext", { version: poppler }),
+  pythonPeer("edgeparse"),
+  nodePeer("kordoc"),
+  pythonPeer("pdftotext", { version: poppler }),
 ];
 
 export function tool(name: string): Tool {

@@ -1,10 +1,10 @@
-/** The box the suite's Python runs in.
+/** The box the scorers and the peers run in.
  *
  *  A scorer or a peer is old on purpose: its packages stay at the versions
  *  its published results were made with, known holes and all. What it reads
  *  is PDFs strangers wrote, and markdown made from them. The data is pinned,
  *  so it cannot turn bad later, but a pin does not say it was good to begin
- *  with. So none of this Python is trusted: bubblewrap gives each run a
+ *  with. So none of this code is trusted: bubblewrap gives each run a
  *  machine with no network, none of our environment variables, no home
  *  folder, and nothing it can write but the folder its answer goes in.
  *
@@ -12,7 +12,7 @@
  *  would be the hole this closes. */
 
 import { spawnSync } from "node:child_process";
-import { lstatSync, readFileSync, readlinkSync } from "node:fs";
+import { existsSync, lstatSync, readFileSync, readlinkSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -67,26 +67,24 @@ function check() {
   );
   if (ran.error || ran.status !== 0)
     throw new Error(
-      `the benchmarks run their Python in bubblewrap, which is not working here (${(ran.error?.message ?? ran.stderr).trim()}): install bubblewrap, on Linux, or run the benchmark from the Actions tab`,
+      `the benchmarks run the scorers and peers in bubblewrap, which is not working here (${(ran.error?.message ?? ran.stderr).trim()}): install bubblewrap, on Linux, or run the benchmark from the Actions tab`,
     );
   works = true;
 }
 
-/** The command that runs `python <args>` in `project`'s environment, in the
- *  box. */
-export function boxed(
-  project: string,
+/** The command that runs `command <args>` in the box, with `readable` there
+ *  to read beside the suite, the cache and the system's own `/usr`. */
+function inBox(
+  command: string,
   args: string[],
-  { write = [], env = {} }: Allowed = {},
+  readable: string[],
+  { write = [], env = {} }: Allowed,
 ): [string, string[]] {
   check();
-  const python = pythonOf(project);
-  const readable = [python, BENCH, CACHE];
   const vars: Record<string, string> = {
-    PATH: `${join(envDir(project), "bin")}:/usr/bin:/bin`,
+    PATH: "/usr/bin:/bin",
     HOME: "/tmp",
     LANG: "C.UTF-8",
-    PLAYWRIGHT_BROWSERS_PATH: BROWSERS,
     ...env,
   };
   return [
@@ -112,10 +110,11 @@ export function boxed(
       "/dev",
       "--tmpfs",
       "/tmp",
-      ...readable.flatMap((path) => ["--ro-bind", path, path]),
-      "--ro-bind-try",
-      BROWSERS,
-      BROWSERS,
+      ...[BENCH, CACHE, ...readable].flatMap((path) => [
+        "--ro-bind",
+        path,
+        path,
+      ]),
       ...write.flatMap((path) => ["--bind", path, path]),
       ...Object.entries(vars).flatMap(([name, value]) => [
         "--setenv",
@@ -125,8 +124,47 @@ export function boxed(
       "--chdir",
       "/tmp",
       "--",
-      join(envDir(project), "bin", "python"),
+      command,
       ...args,
     ],
   ];
+}
+
+/** The command that runs `python <args>` in `project`'s environment, in the
+ *  box. */
+export function boxed(
+  project: string,
+  args: string[],
+  { write, env }: Allowed = {},
+): [string, string[]] {
+  const bin = join(envDir(project), "bin");
+  return inBox(
+    join(bin, "python"),
+    args,
+    [pythonOf(project), ...(existsSync(BROWSERS) ? [BROWSERS] : [])],
+    {
+      write,
+      env: {
+        PATH: `${bin}:/usr/bin:/bin`,
+        PLAYWRIGHT_BROWSERS_PATH: BROWSERS,
+        ...env,
+      },
+    },
+  );
+}
+
+/** The command that runs `node <args>` in the box. */
+export function boxedNode(
+  args: string[],
+  allowed: Allowed = {},
+): [string, string[]] {
+  // Asked of node itself: what PATH names may be a version manager's shim,
+  // which looks for the real one in the home folder.
+  const asked = spawnSync("node", ["-p", "process.execPath"], {
+    encoding: "utf8",
+  });
+  if (asked.error) throw asked.error;
+  if (asked.status !== 0) throw new Error(`node: ${asked.stderr.trim()}`);
+  const node = asked.stdout.trim();
+  return inBox(node, args, [node], allowed);
 }
