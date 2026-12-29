@@ -629,6 +629,7 @@ function prose<R extends Inked>(rows: Seg<R>[][], [a, z]: Span): boolean {
 /** `seg` as the stretches it is: cut at a gap wider than between words,
  *  where what is either side is in columns of its own. */
 function apart<R extends Inked>(seg: Seg<R>, columns: Span[]): Seg<R>[] {
+  if (seg.runs.length === 1) return [seg];
   const out: R[][] = [[seg.runs[0]]];
   for (const run of seg.runs.slice(1)) {
     const open = out[out.length - 1];
@@ -1021,11 +1022,8 @@ function ruled<R extends Inked>(
           : inside;
       return own.length ? segsOf(lay(own)) : [];
     });
-    const entries = listed(parts, set);
-    if (entries) {
-      found.push(entries);
-      continue;
-    }
+    found.push(...entries(parts, set, across));
+    centered(parts);
     const tabular = parts.map((rows) => {
       const several = rows.filter((row) => row.length > 1);
       if (several.length === 0 || several.length < 0.5 * rows.length)
@@ -1126,6 +1124,104 @@ function ruled<R extends Inked>(
       if (table) found.push(table);
       i = end + 1;
     }
+  }
+  return found;
+}
+
+/** Write the label set beside the middle of each group of rows in each of
+ *  them, in each of `parts` where that is how they are set: the space
+ *  between groups is wider than in one, each has one label, and some label is
+ *  not on its group's first line. */
+function centered<R extends Inked>(parts: Seg<R>[][][]) {
+  parts.forEach((rows, i) => {
+    const [first, second] = columnsOf(rows);
+    if (!second || rows.length < 5) return;
+    if (mathematical(rows.flat().map(textOf))) return;
+    // The widest label may be on a line of its own, which shows no column.
+    const own = ({ box }: Seg<R>) => box.x < first[1] && right(box) < second[0];
+    const labels = rows.flat().filter(own);
+    const body = rows
+      .map((row) => row.filter((seg) => !own(seg)))
+      .filter((row) => row.length);
+    if (labels.length < 2 || body.length < 2 * labels.length) return;
+    const top = (row: Seg<R>[]) => Math.min(...row.map((s) => s.box.y));
+    const low = (row: Seg<R>[]) => Math.max(...row.map((s) => bottom(s.box)));
+    const steps = body.slice(1).map((row, k) => top(row) - top(body[k]));
+    const pitch = median(steps);
+    // The widest spaces are the ones between groups, one less than there are.
+    const wide = [...steps].sort((a, b) => b - a)[labels.length - 2];
+    if (wide < 1.15 * pitch) return;
+    const groups: Seg<R>[][][] = [[body[0]]];
+    body.slice(1).forEach((row, k) => {
+      if (steps[k] >= wide) groups.push([row]);
+      else groups[groups.length - 1].push(row);
+    });
+    if (groups.length !== labels.length) return;
+    const middle = groups.every((group, k) => {
+      const mid = (top(group[0]) + low(group[group.length - 1])) / 2;
+      return Math.abs(midY(labels[k].box) - mid) <= 0.35 * pitch;
+    });
+    if (!middle || groups.every((group) => group.length < 2)) return;
+    parts[i] = groups.flatMap((group, k) =>
+      group.map((row) => {
+        const { x, w } = labels[k].box;
+        const box = { x, y: row[0].box.y, w, h: row[0].box.h };
+        return [{ runs: labels[k].runs, box }, ...row];
+      }),
+    );
+  });
+}
+
+/** The tables of entries among `parts`, what is between each two of `rules`:
+ *  three or more in a row that start the same columns, with their heading,
+ *  the lines just above them. `across` is every line across the page. What
+ *  they take is taken from `parts`. */
+function entries<R extends Inked>(
+  parts: Seg<R>[][][],
+  rules: Rule[],
+  across: Rule[],
+): Found<R>[] {
+  const found: Found<R>[] = [];
+  for (let i = 0; i < parts.length; i++) {
+    const starts = parts[i][0]?.map((seg) => seg.box.x) ?? [];
+    if (starts.length < 2) continue;
+    const begins = (line: Seg<R>[] | undefined) =>
+      line?.length === starts.length &&
+      line.every((seg, c) => Math.abs(seg.box.x - starts[c]) <= 4);
+    let end = i;
+    while (begins(parts[end + 1]?.[0])) end += 1;
+    if (end - i < 2) continue;
+    const above = parts[i - 1] ?? [];
+    const at = above.findIndex(begins);
+    // Each line there that starts every column starts an entry.
+    const heads: Seg<R>[][][] = [];
+    for (const line of at < 0 ? [] : above.slice(at))
+      if (begins(line)) heads.push([line]);
+      else heads[heads.length - 1].push(line);
+    const own = parts.slice(i, end + 1);
+    const span = rules.slice(i, end + 2);
+    const table =
+      (heads.length && listed([...heads, ...own], span)) || listed(own, span);
+    if (!table) continue;
+    found.push(table);
+    if (heads.length && table.rows.length > own.length)
+      parts[i - 1] = above.slice(0, at);
+    else if (above.some((line) => line.length > 1) && above.length <= 4) {
+      // A heading of its own, whose cells may be over several columns.
+      const columns = columnsOf(own.flat());
+      const short = across.filter(
+        (r) => r.at > rules[i - 1].at + SNAP && r.at < rules[i].at - SNAP,
+      );
+      const rows = [...above, own[0][0]];
+      const heading = cellsOf(rows, columns, [rules[i].at], short).slice(0, -1);
+      if (columns.length === table.rows[0].length) {
+        table.rows.unshift(...heading);
+        table.box = union(table.box, boxOf(heading.flat(3)));
+        parts[i - 1] = [];
+      }
+    }
+    for (let k = i; k <= end; k++) parts[k] = [];
+    i = end;
   }
   return found;
 }
@@ -1479,6 +1575,15 @@ function counting<R extends Inked>(list: Seg<R>[]): boolean {
   return said.length >= 5 && steps.length >= 0.8 * (said.length - 1);
 }
 
+/** Whether `texts` are mathematics, which lines up too, a sign or a letter
+ *  at a time. A dash is a table's, for a cell with nothing to say. */
+function mathematical(texts: string[]): boolean {
+  const bare = texts.filter(
+    (t) => !/[\p{L}\p{N}]{2}|^[\p{N}\p{Pd}−…]$|^\d+\s*:\s*[\d.]+$/u.test(t),
+  );
+  return bare.length > 0.3 * texts.length;
+}
+
 /** `rows` as a table, if they are one: set in columns that hold down the
  *  page, and neither prose set in columns, nor a list, nor a contents. */
 function believed<R extends Inked>(rows: Seg<R>[][]): Found<R> | null {
@@ -1491,12 +1596,7 @@ function believed<R extends Inked>(rows: Seg<R>[][]): Found<R> | null {
   const texts = segs.map((s) => wordsOf(s).join(" "));
   if (texts.filter((t) => LEADERS.test(t)).length > 0.2 * rows.length)
     return null;
-  // Mathematics lines up too, a sign or a letter at a time. A dash is a
-  // table's, for a cell with nothing to say.
-  const bare = texts.filter(
-    (t) => !/[\p{L}\p{N}]{2}|^[\p{N}\p{Pd}−…]$|^\d+\s*:\s*[\d.]+$/u.test(t),
-  );
-  if (bare.length > 0.3 * texts.length) return null;
+  if (mathematical(texts)) return null;
   const own = columns.map((_, c) =>
     segs.filter((s) => {
       const at = within(s.box, columns);

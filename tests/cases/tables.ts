@@ -95,6 +95,18 @@ const PAIRS = [
   ["Dominator", "4.3", "Ogallala", "6.5"],
 ];
 
+/** Who, and the lines of what they said. */
+const ENTRIES = [
+  [
+    "Bates, Ann",
+    "Advises the board of a pump maker, and",
+    "is paid for travel.",
+  ],
+  ["Cole, Roy", "Holds no shares in any supplier."],
+  ["Dunn, Lee", "Was given parts to test by two makers", "of gaskets."],
+  ["Ford, May", "Has nothing to declare."],
+];
+
 /** A list in two columns, the second starting further down. */
 const LISTED = [
   ["Apples"],
@@ -686,6 +698,55 @@ export const tables: Case[] = [
     ],
     blocks: [
       `table North district, acreage | North district, acreage | South district, acreage | South district, acreage / ${PAIRS.map((row) => row.join(" | ")).join(" / ")}`,
+    ],
+  },
+  {
+    name: "tables-label-beside-its-group",
+    about:
+      "A label set beside the middle of a group of rows is the label of each, whether it is level with one or between two.",
+    pages: [
+      (pen) => {
+        pen.text(X + 4, TOP, "Region");
+        pen.text(X + 124, TOP, "Pumps");
+        const top = TOP + ROW + 4;
+        ["Under ten", "Ten or more", "None in use"].forEach((text, i) =>
+          pen.text(X + 124, top + i * 14, text),
+        );
+        pen.text(X + 4, top + 14, "North");
+        ["Leased", "Bought", "Lent", "Returned"].forEach((text, i) =>
+          pen.text(X + 124, top + 50 + i * 14, text),
+        );
+        pen.text(X + 4, top + 50 + 21, "South and east");
+        for (const y of [above(0), above(1), top + 106])
+          pen.stroke(X, y, X + 280, y);
+      },
+    ],
+    blocks: [
+      "table Region | Pumps / North | Under ten / North | Ten or more / North | None in use / South and east | Leased / South and east | Bought / South and east | Lent / South and east | Returned",
+    ],
+  },
+  {
+    name: "tables-entries-below-a-title",
+    about:
+      "Entries with a rule under each are a table with the heading above them, and the title between the first two rules is not in it.",
+    pages: [
+      (pen) => {
+        pen.text(X, TOP, "DISCLOSURES");
+        let y = TOP + 24;
+        pen.text(X, y, "Speaker");
+        pen.text(X + 140, y, "Details");
+        pen.stroke(X, TOP - 14, X + 400, TOP - 14);
+        for (const [who, ...lines] of ENTRIES) {
+          y += 20;
+          pen.text(X, y, who);
+          y = pen.lines(X + 140, y, lines);
+          pen.stroke(X, y + 6, X + 400, y + 6);
+        }
+      },
+    ],
+    blocks: [
+      "p DISCLOSURES",
+      `table Speaker | Details / ${ENTRIES.map(([who, ...lines]) => `${who} | ${joined(lines)}`).join(" / ")}`,
     ],
   },
   {
