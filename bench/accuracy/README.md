@@ -25,7 +25,8 @@ bun run bench:accuracy all                                   # every benchmark i
 It runs on Linux, and needs [bubblewrap](#the-box),
 [uv](https://docs.astral.sh/uv/), the Pythons the scorers and peers
 are pinned to (3.13 for olmOCR-bench's scorer, which does not start on 3.14;
-3.11 for OmniDocBench's, the newest it allows; 3.14 for the rest), and the Chromium `bun run test` already uses. The first run of a benchmark
+3.11 for OmniDocBench's, the newest it allows; 3.13 for EdgeParse, the
+newest it is built for; 3.14 for the rest), and the Chromium `bun run test` already uses. The first run of a benchmark
 fetches its data (about 350 MB each, and 1.8 GB for READoc, which unpacks
 to as much again) and builds its scorer's environment;
 both are kept in `~/.cache/mdgest-bench/`, or wherever `MDGEST_BENCH_CACHE`
@@ -76,14 +77,15 @@ holes, and they are not updated for an advisory. What they read is PDFs
 strangers wrote. The data cannot change under us, since the manifest pins it
 and `fetch.ts` checks it, but a pin does not say a file was safe to begin with.
 
-So all of that Python runs in [bubblewrap](https://github.com/containers/bubblewrap)
-(`box.ts`), with no network, none of your environment variables, no home
+So all of it, Python and JavaScript, runs in
+[bubblewrap](https://github.com/containers/bubblewrap) (`box.ts`), with no network, none of your environment variables, no home
 folder, and nothing it can write but the folder its answer goes in. Where
 bubblewrap is missing, nothing runs.
 
-Downloads are steps of their own (`setUp` in `python.ts`): they have the
-network and are never given a document. A package that fetches something when
-it first needs it fails in the box, and wants a step there. Never move a
+Downloads are steps of their own (`setUp` in `python.ts`, `bun install` for
+a JavaScript peer): they have the network and are never given a document. A
+package that fetches something when it first needs it fails in the box, and
+wants a step there. Never move a
 document's reading out of the box to fix that.
 
 mdgest's own converter is not in it: it is JavaScript in Chromium, on the
@@ -225,21 +227,24 @@ its pages a second are not this history's.
 A peer is another converter put through the same fetch, adapter, scorer
 and pages, so its line and mdgest's are made the same way. Each is a pinned
 uv project under `tools/<name>/` with a `convert.py` that takes the same
-job the mdgest converter does. What a peer made of a dataset revision is
-kept in the cache and reused until the revision changes or the peer does:
-its version, asked of it before each run, its lock, its `convert.py`,
-which holds its settings, or `tools/peer.py`.
+job the mdgest converter does, or, for kordoc, which is JavaScript, a
+`package.json`, a `bun.lock` and a `convert.js`. What a peer made of a
+dataset revision is kept in the cache and reused until the revision changes
+or the peer does: its version, asked of it before each run, its lock, its
+`convert` script, which holds its settings, or `tools/peer.py`.
 
 | Tool          | Version      | How it reads                                | How it is run                         |
 | ------------- | ------------ | ------------------------------------------- | ------------------------------------- |
 | `pymupdf4llm` | 2.1          | the text layer, with a layout model over it | its defaults, with OCR off            |
 | `markitdown`  | 0.1.9        | the text layer                              | as it comes; it has no OCR of its own |
 | `docling`     | 2.150.1      | layout and table models over the text layer | OCR off, on the CPU                   |
+| `edgeparse`   | 0.3.2        | the text layer, by rules                    | its defaults, with OCR off            |
+| `kordoc`      | 4.25.52      | the text layer, by rules                    | its defaults, with OCR off            |
 | `pdftotext`   | the system's | the text layer, as plain text: the floor    | Poppler's, in reading order           |
 
 OCR is off wherever a tool has it: mdgest has none, so the comparison is
-between readers of the text layer, on the same pages. What every peer's
-`convert.py` shares, the job read and answered, is `tools/peer.py`.
+between readers of the text layer, on the same pages. What the Python peers'
+`convert.py` share, the job read and answered, is `tools/peer.py`.
 
 ## Layout
 
@@ -252,7 +257,7 @@ between readers of the text layer, on the same pages. What every peer's
 | `convert.run.ts`, `job.ts`   | the converter, in the browser, and what it is asked for                 | yes        |
 | `tools.ts`, `tools/<name>/`  | mdgest and the peers as converters                                      | yes        |
 | `split.ts`                   | the text-layer split                                                    | yes        |
-| `python.ts`, `box.ts`        | the scorers' and peers' Python, and the box it runs in                  | yes        |
+| `python.ts`, `box.ts`        | the scorers' and peers' Python, and the box all of them run in          | yes        |
 | `adapter.ts`, `<benchmark>/` | what a benchmark must say for itself; its adapter and its scorer's pins | yes        |
 | `results/`                   | the history, and each benchmark's split                                 | yes        |
 | `report.ts`, `out/`          | the review report, and where it is written                              | no, `out/` |

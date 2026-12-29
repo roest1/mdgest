@@ -62,7 +62,7 @@ export const READER = 1;
  *  only an older export's edits on import; once exports circulate, pin
  *  pdf.js and upgrade it on purpose rather than take every release as a
  *  bump. */
-export const READ_WITH = "6.4.299";
+export const READ_WITH = "6.5.438";
 
 export interface Box {
   x: number;
