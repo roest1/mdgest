@@ -649,7 +649,45 @@ function broken<R extends Inked>(
       if (Math.abs(mids[best] - m) > 0.45 * pitch) off += 1;
       out[best][c].push(line);
     }
-  return off > 0.05 * row.flat().length ? [row] : out;
+  return off > 0.05 * row.flat().length ? [row] : unwrapped(out);
+}
+
+/** `rows`, a line of the text each, with those that are the rest of an entry
+ *  put in the row above. Such a line is set in from where its column starts
+ *  and starts in lower case: an entry under a parent is set in too, and
+ *  starts as an entry does. The figures are on either line, not on both. */
+function unwrapped<R extends Inked>(rows: R[][][][]): R[][][][] {
+  const starts = rows[0].map((_, c) =>
+    Math.min(...rows.flatMap((row) => row[c].map((line) => boxOf(line).x))),
+  );
+  const said = (cell: R[][]) =>
+    cell
+      .flat()
+      .map((run) => run.text)
+      .join(" ")
+      .trim();
+  const out: R[][][][] = [];
+  for (const row of rows) {
+    const above = out[out.length - 1];
+    const wraps = row.map((cell, c) => {
+      if (!cell.length || !above?.[c].length) return false;
+      const by = boxOf(cell[0]).x - starts[c];
+      const size = median(cell.flat().map((run) => run.size));
+      return (
+        by >= 0.5 * size &&
+        by <= 2.5 * size &&
+        /^\p{Ll}/u.test(said(cell)) &&
+        /\p{L}/u.test(said(above[c])) &&
+        !LEADERS.test(said(above[c]))
+      );
+    });
+    const only = (cells: R[][][]) =>
+      cells.every((cell, c) => !cell.length || wraps[c]);
+    if (above && wraps.some(Boolean) && (only(row) || only(above)))
+      out[out.length - 1] = above.map((cell, c) => [...cell, ...row[c]]);
+    else out.push(row);
+  }
+  return out;
 }
 
 // ---- columns told by the text ------------------------------------------------
@@ -1580,6 +1618,19 @@ function sided(box: Box, down: Rule[]): boolean {
   return joins(box.x) && joins(right(box));
 }
 
+/** Whether `box`, from one rule to the next, is the space between two boxes
+ *  drawn one over the other, such as two charts: the first rule is the foot
+ *  of one, whose sides end at it, and the second the head of the other. */
+function amidBoxes(box: Box, down: Rule[]): boolean {
+  const joins = (x: number, tells: (v: Rule) => boolean) =>
+    down.some((v) => Math.abs(v.at - x) <= SAME_ENDS && tells(v));
+  const over = (v: Rule) =>
+    Math.abs(v.to - box.y) <= SNAP && v.to - v.from >= box.h;
+  const under = (v: Rule) =>
+    Math.abs(v.from - bottom(box)) <= SNAP && v.to - v.from >= box.h;
+  return [box.x, right(box)].every((x) => joins(x, over) && joins(x, under));
+}
+
 /** `runs` without a watermark: type far over the rest's size, if there is
  *  little of it. */
 function unmarked<R extends Inked>(runs: R[]): R[] {
@@ -1871,6 +1922,7 @@ function ruled<R extends Inked>(
         ((columns.length === 2 && !figures) ||
           texts.some((t) => TERM.test(t))) &&
         sided(box, down);
+      const between = end === i && amidBoxes(box, down);
       const short = across.filter(
         (r) =>
           r.at > box.y + SNAP &&
@@ -1881,7 +1933,7 @@ function ruled<R extends Inked>(
           !set.some((full) => Math.abs(full.at - r.at) <= SNAP),
       );
       const table =
-        columns.length > 1 && rows.length > 1 && !slight && !boxed
+        columns.length > 1 && rows.length > 1 && !slight && !boxed && !between
           ? finished(
               cellsOf(rows, columns, breaks, short, goOn),
               box,
@@ -3024,10 +3076,14 @@ function counting<R extends Inked>(list: Seg<R>[]): boolean {
 }
 
 /** Whether `texts` are mathematics, which lines up too, a sign or a letter
- *  at a time. A dash is a table's, for a cell with nothing to say. */
+ *  at a time. A dash is a table's, for a cell with nothing to say, and so is
+ *  a decimal, however few its digits. */
 function mathematical(texts: string[]): boolean {
   const bare = texts.filter(
-    (t) => !/[\p{L}\p{N}]{2}|^[\p{N}\p{Pd}−…]$|^\d+\s*:\s*[\d.]+$/u.test(t),
+    (t) =>
+      !/[\p{L}\p{N}]{2}|^[\p{N}\p{Pd}−…]$|^\d+\s*:\s*[\d.]+$|^[\p{Pd}−+±]?\d[.,]\d\s?%?$/u.test(
+        t,
+      ),
   );
   return bare.length > 0.3 * texts.length;
 }

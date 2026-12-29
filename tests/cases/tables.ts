@@ -1460,6 +1460,48 @@ export const tables: Case[] = [
     ],
   },
   {
+    name: "tables-label-that-wraps-onto-its-figure",
+    about:
+      "With lines only between the columns, a label's second line, set in and in lower case, is in its row, whether the figure is on that line or the first; an entry set in under its parent is a row.",
+    pages: [
+      (pen) => {
+        const lines: [number, string, string][] = [
+          [0, "Pump house", "340"],
+          [0, "Gauge room and the", ""],
+          [8, "spare parts", "287"],
+          [0, "Drain", "310"],
+          [8, "Upper gate", "120"],
+          [0, "Valves by the old", "265"],
+          [8, "north wall", ""],
+          [0, "Boiler", "118"],
+        ];
+        pen.text(X + 4, TOP, "Place");
+        pen.text(X + 124, TOP, "Flow");
+        lines.forEach(([by, label, figure], i) => {
+          const y = TOP + 24 + i * LEADING;
+          pen.text(X + 4 + by, y, label);
+          if (figure) pen.text(X + 134, y, figure);
+        });
+        const low = TOP + 18 + lines.length * LEADING;
+        for (const at of [TOP - 12, TOP + 8, low])
+          pen.stroke(X, at, X + 180, at);
+        for (const at of [X, X + 120, X + 180])
+          pen.stroke(at, TOP - 12, at, low);
+      },
+    ],
+    blocks: [
+      table([
+        ["Place", "Flow"],
+        ["Pump house", "340"],
+        ["Gauge room and the spare parts", "287"],
+        ["Drain", "310"],
+        ["Upper gate", "120"],
+        ["Valves by the old north wall", "265"],
+        ["Boiler", "118"],
+      ]),
+    ],
+  },
+  {
     name: "tables-entries-with-a-hanging-indent",
     about:
       "With lines only between the columns, an entry starts at a column's edge and its lines that wrap are set in from it.",
@@ -2125,6 +2167,22 @@ export const tables: Case[] = [
       },
     ],
     blocks: ["p b", "p e", "p a", "p f", "p c", "p d"],
+  },
+  {
+    name: "tables-not-between-two-charts",
+    about:
+      "The figures along a chart's axis, with its title under them, are no table, though the foot of its frame is over them and the top of the next chart's is under them.",
+    pages: [
+      (pen) => {
+        box(pen, X, TOP - 20, 260, 90);
+        box(pen, X, TOP + 104, 260, 90);
+        ["0", "2", "4", "6", "8", "10"].forEach((tick, i) =>
+          pen.text(X + i * 50, TOP + 82, tick),
+        );
+        pen.text(X + 127, TOP + 97, "k");
+      },
+    ],
+    blocks: ["p 0", "p 2", "p 4", "p k", "p 6", "p 8", "p 10"],
   },
   {
     name: "tables-not-a-list-in-a-box",
