@@ -63,6 +63,15 @@ const NUMBER_RE = /^\(?(\d{1,3})[.)]\s+/;
 const ALPHA_RE = /^\(?([a-zA-Z])[.)]\s+/;
 const ROMAN_RE = /^\(?((?:x{0,3})(?:ix|iv|v?i{0,3}))[.)]\s+/i;
 
+/** The number a section's title opens with, `1.` -- not `1)` or `(1)`,
+ *  which items and equations are numbered with. */
+const SECTION_NUMBER = /^\d{1,3}\.$/;
+/** How a sentence, or a part of one, ends, and a title does not. */
+const SENTENCE_END = /[.,;]$/;
+/** A subsection's number, `1.1`: its title is its own, however close under
+ *  the section's it is set. */
+const SUBSECTION_RE = /^\d{1,3}(?:\.\d{1,3})+\.?\s/;
+
 /** A run of text that is a bullet and nothing else, and one that is a
  *  marker and nothing else: what `read.ts` widens the join gap behind.
  *  Looser than the role grammar above on purpose -- misjudging a gap costs
@@ -289,14 +298,19 @@ function boldFraction(pages: ReadPage[]): number {
   return total ? bold / total : 0;
 }
 
+/** Whether a line is set as a heading. A numbered one may be a section's
+ *  title or an item of a list set large: `structure` tells the two apart by
+ *  what is beside it. One that ends as a sentence does is an item. */
 function isHeading(line: Line, body: number, boldMatters: boolean): boolean {
   const text = line.text.trim();
   if (!text || text.length > MAX_HEADING_CHARS || line.size <= 0 || body <= 0)
     return false;
-  if (markerOf(text).role) return false;
+  const { role, marker } = markerOf(text);
+  if (role && (!SECTION_NUMBER.test(marker) || SENTENCE_END.test(text)))
+    return false;
   const larger = line.size >= body * SIZE_RATIO;
   const emphasized =
-    boldMatters && line.bold && line.size >= body && !/[.,;]$/.test(text);
+    boldMatters && line.bold && line.size >= body && !SENTENCE_END.test(text);
   return larger || emphasized;
 }
 
@@ -450,10 +464,16 @@ function groupLines(
         !role
       ) {
         if (heading && prevHeading) {
-          startNew = false; // a heading wrapped onto two lines
-        } else if (!heading && !prevHeading) {
+          // A heading wrapped onto two lines -- or `1. Pumps` and, right
+          // under it, `1.1 Seals`.
+          startNew =
+            SUBSECTION_RE.test(line.text) &&
+            /^\d/.test(lines[groups[groups.length - 1][0]].text);
+        } else if (!heading && (!prevHeading || prevMarker)) {
           // A wrapped paragraph or list item: a continuation starts at or
-          // right of the previous text's left edge (a hanging indent).
+          // right of the previous text's left edge (a hanging indent). A
+          // numbered line set as a heading is an item after all when the
+          // line it goes on to ends as a sentence does.
           const group = groups[groups.length - 1];
           const first = lines[group[0]];
           if (prevMarker) {
@@ -536,6 +556,17 @@ export function structure(pages: ReadPage[]): Analysis {
     );
     const order = leaves.flat();
     const groups = groupLines(page.lines, order, body, boldMatters);
+    /** Whether group `gi` opens with a number and is set as `line` is. Two
+     *  such with nothing between are items of a list, whatever either ends
+     *  in: a section has something in it. */
+    const numberedLike = (gi: number, line: Line) => {
+      const first = page.lines[groups[gi]?.[0]];
+      return (
+        first !== undefined &&
+        markerOf(first.text).role === "numbered" &&
+        sameStyle(first, line)
+      );
+    };
     const blocks: Block[] = [];
     groups.forEach((group, gi) => {
       const lines = group.map((i) => page.lines[i]);
@@ -571,8 +602,18 @@ export function structure(pages: ReadPage[]): Analysis {
       }
       const to = lines[0].to;
       if (to && lines.every((l) => l.to && samePlace(l.to, to))) block.to = to;
-      if (!role && lines.every((l) => isHeading(l, body, boldMatters))) {
+      const item =
+        role &&
+        (SENTENCE_END.test(text) ||
+          numberedLike(gi - 1, first) ||
+          numberedLike(gi + 1, first));
+      if (!item && lines.every((l) => isHeading(l, body, boldMatters))) {
         block.role = "heading";
+        // A heading has no marker: its number is the first of its words.
+        if (role) {
+          block.text = `${marker} ${text}`;
+          block.marker = "";
+        }
         const key = Math.round(first.size * 10) / 10;
         headingSizes.set(key, (headingSizes.get(key) ?? 0) + 1);
       } else if (role) {
