@@ -601,6 +601,223 @@ export const tables: Case[] = [
     ],
   },
 
+  {
+    name: "tables-grid-of-one-row",
+    about: "One row of cells is a table with the heading set above it.",
+    pages: [
+      (pen) => {
+        words(pen, { widths, rows: [["Task", "Who", "Due"]] });
+        grid(pen, {
+          y: TOP + 20,
+          widths,
+          rows: [["Oil it", "A. Bates", "May"]],
+        });
+      },
+    ],
+    blocks: ["table Task | Who | Due / Oil it | A. Bates | May"],
+  },
+  {
+    name: "tables-striped",
+    about:
+      "Every other row shaded and no line drawn: the rows between are the table's, and a label over a shaded group, or one that is not, is on each of its rows.",
+    pages: [
+      (pen) => {
+        const rows = [
+          ["Seals", "Gasket", "12"],
+          ["Rollers", "Bearing", "8"],
+          ["", "Race", "31"],
+          ["Shafts", "Coupling", "140"],
+        ];
+        for (const r of [0, 3])
+          widths.forEach((w, c) =>
+            pen.fill(X + [0, 120, 200][c], above(r), w, ROW, 0.85),
+          );
+        words(pen, { widths, rows });
+      },
+    ],
+    blocks: [
+      "table Seals | Gasket | 12 / Rollers | Bearing | 8 / Rollers | Race | 31 / Shafts | Coupling | 140",
+    ],
+  },
+  {
+    name: "tables-striped-with-labels",
+    about:
+      "A label over several columns between two stripes is a row, and so is the group's label under the heading.",
+    pages: [
+      (pen) => {
+        const rows = [
+          ["Code", "Title", "Hours"],
+          ["First year", "", ""],
+          ["PU 100", "Pumps", "3"],
+          ["PU 110", "Gaskets", "4"],
+          ["PU 120", "Bearings", "3"],
+          ["", "", ""],
+          ["PU 200", "Couplings", "2"],
+          ["PU 210", "Drains", "3"],
+        ];
+        for (const r of [2, 4, 6])
+          widths.forEach((w, c) =>
+            pen.fill(X + [0, 120, 200][c], above(r), w, ROW, 0.85),
+          );
+        words(pen, { widths, rows });
+        pen.text(X + 4, TOP + 5 * ROW, "Two more from the second year");
+      },
+    ],
+    blocks: [
+      "table Code | Title | Hours / First year |  |  / PU 100 | Pumps | 3 / PU 110 | Gaskets | 4 / PU 120 | Bearings | 3 / Two more from the second year | Two more from the second year |  / PU 200 | Couplings | 2 / PU 210 | Drains | 3",
+    ],
+  },
+  {
+    name: "tables-shaded-in-part",
+    about:
+      "Shading behind some columns of a table between rules leaves it the labels beside them.",
+    pages: [
+      (pen) => {
+        for (const r of [1, 3]) {
+          pen.fill(X + 110, above(r), 110, ROW, 0.85);
+          pen.fill(X + 220, above(r), 110, ROW, 0.85);
+        }
+        words(pen, {
+          widths: FLOW_WIDTHS,
+          rows: [["Site", "Flow", "Volume"], ...FLOWS],
+        });
+        for (const r of [0, 1, 5]) pen.stroke(X, above(r), X + 330, above(r));
+      },
+    ],
+    blocks: [table([["Site", "Flow", "Volume"], ...FLOWS])],
+  },
+  {
+    name: "tables-rules-between-rows",
+    about:
+      "Rules drawn between the rows and none around them: the first row, the last and the heading are the table's, and the lines across a chart beside it are not one's.",
+    pages: [
+      (pen) => {
+        const at = { x: 300, widths: [80, 60, 60] };
+        words(pen, { ...at, rows: [["Site", "Flow", "Volume"], ...FLOWS] });
+        for (const r of [2, 3, 4]) pen.stroke(300, above(r), 500, above(r));
+        for (let i = 0; i <= 6; i++) pen.stroke(X, above(i), X + 180, above(i));
+        pen.text(X + 40, TOP + ROW, "+0.34");
+        pen.text(X + 120, TOP + ROW, "+0.36");
+      },
+    ],
+    blocks: [
+      "p +0.34",
+      "p +0.36",
+      table([["Site", "Flow", "Volume"], ...FLOWS]),
+    ],
+  },
+  {
+    name: "tables-heading-over-a-rule",
+    about:
+      "A heading set above the table's first rule is its own, and one over a shorter rule is over each column the rule is.",
+    pages: [
+      (pen) => {
+        pen.text(X + 160, TOP, "In use");
+        pen.stroke(X + 110, TOP + 5, X + 330, TOP + 5);
+        const rows = [["", "Leased", "Bought"], ...FLOWS];
+        words(pen, { y: TOP + ROW, widths: FLOW_WIDTHS, rows });
+        for (const r of [2, 6]) pen.stroke(X, above(r), X + 330, above(r));
+      },
+    ],
+    blocks: [
+      table([["", "In use", "In use"], ["", "Leased", "Bought"], ...FLOWS]),
+    ],
+  },
+  {
+    name: "tables-label-over-its-figures",
+    about:
+      "A label that wraps, its figures level with the last line of it, is one.",
+    pages: [
+      (pen) => {
+        const rows = [
+          ["Site", "Flow", "Volume"],
+          ["Mean of all", "", ""],
+          ["pumps in use", "12.1", "340"],
+          ["Mean of the", "", ""],
+          ["ones leased", "9.4", "287"],
+        ];
+        words(pen, { widths: FLOW_WIDTHS, rows });
+        for (const r of [0, 1, 5]) pen.stroke(X, above(r), X + 330, above(r));
+      },
+    ],
+    blocks: [
+      "table Site | Flow | Volume / Mean of all pumps in use | 12.1 | 340 / Mean of the ones leased | 9.4 | 287",
+    ],
+  },
+  {
+    name: "tables-label-between-two-rows",
+    about:
+      "A label level with the space between two rows is on the first, and not a row.",
+    pages: [
+      (pen) => {
+        const rows = [["", "Kind", "Flow", "Volume"]];
+        FLOWS.forEach(([, flow, volume], i) =>
+          rows.push(["", i % 2 ? "Bought" : "Leased", flow, volume]),
+        );
+        words(pen, { widths: [80, 80, 80, 80], rows });
+        pen.text(X + 4, TOP + 1.5 * ROW, "North");
+        pen.text(X + 4, TOP + 3.5 * ROW, "South");
+        for (const r of [0, 1, 5]) pen.stroke(X, above(r), X + 320, above(r));
+      },
+    ],
+    blocks: [
+      "table  | Kind | Flow | Volume / North | Leased | 12.1 | 340 /  | Bought | 9.4 | 287 / South | Leased | 11.0 | 310 /  | Bought | 8.8 | 265",
+    ],
+  },
+  {
+    name: "tables-ticks-before-names",
+    about:
+      "A column of ticks is blank in most rows, which does not make them the rest of the row above.",
+    pages: [
+      (pen) => {
+        const names = ["Bates, Ann", "Cole, Roy", "Dunn, Lee", "Ford, May"];
+        words(pen, {
+          widths: [40, 130, 130],
+          rows: names.map((name, i) => [i % 2 ? "" : "*", name, ""]),
+        });
+        ["Chair: Bates", "Notes: Cole"].forEach((text, i) =>
+          pen.text(X + 174, TOP + 2 * i * ROW, text),
+        );
+        for (const r of [0, 4]) pen.stroke(X, above(r), X + 300, above(r));
+      },
+    ],
+    blocks: [
+      "table * | Bates, Ann | Chair: Bates /  | Cole, Roy |  / * | Dunn, Lee | Notes: Cole /  | Ford, May | ",
+    ],
+  },
+  {
+    name: "tables-cells-set-close",
+    about:
+      "Two headings a space apart, and a figure a space after a long label, are in the columns they are over.",
+    pages: [
+      (pen) => {
+        const long = "Pumps leased by the south district";
+        const x = X + widthOf(`${long} `);
+        const flow = x + widthOf("Leased ");
+        pen.text(X, TOP, "Kind");
+        pen.text(x, TOP, "Leased Bought");
+        pen.text(flow + 70, TOP, "Lent");
+        const rows = [
+          ["Pumps", "18", "27", "12"],
+          [long, "", "82", "15"],
+          ["Gauges", "66", "60", "26"],
+          ["Valves", "90", "47", "15"],
+          ["Drains", "19", "13", "20"],
+        ];
+        rows.forEach((row, r) =>
+          row.forEach((text, c) => {
+            const said = text === long ? `${long} 60` : text;
+            const at = [X, x, flow, flow + 70][c];
+            if (said) pen.text(at, TOP + (r + 1) * ROW, said);
+          }),
+        );
+      },
+    ],
+    blocks: [
+      "table Kind | Leased | Bought | Lent / Pumps | 18 | 27 | 12 / Pumps leased by the south district | 60 | 82 | 15 / Gauges | 66 | 60 | 26 / Valves | 90 | 47 | 15 / Drains | 19 | 13 | 20",
+    ],
+  },
+
   // ---- beside other blocks ----------------------------------------------------
   {
     name: "tables-before-numbered-headings",

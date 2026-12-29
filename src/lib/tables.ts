@@ -319,8 +319,9 @@ function grid<R extends Inked>(
     ) &&
     new Set(Array.from({ length: cols }, (_, c) => cells.of(at(0, c)))).size >
       2;
+  // One row is a table's only under a heading, which `findTables` looks for.
   if (
-    count < 4 ||
+    count < (rows === 1 ? 3 : 4) ||
     held.size < 3 ||
     held.size < (headed ? FILLED / 2 : FILLED) * all.size
   )
@@ -410,7 +411,7 @@ function grid<R extends Inked>(
   table = table
     .map((row) => row.filter((_, c) => wide[c]))
     .filter((row) => row.some((cell) => cell.length));
-  return finished(table, box, runs);
+  return finished(table, box, runs, table.length === 1 ? 1 : 2);
 }
 
 /** Part again the cells of a row that were joined for want of a line
@@ -600,6 +601,17 @@ function columnsOf<R>(rows: Seg<R>[][]): Span[] {
       }
     }
   }
+  // Labels alone on their lines, beside every other column and starting where
+  // each other do, are in one of their own.
+  const alone = rows.flatMap((row) =>
+    row.length === 1 && spans.length > 1 && !meets(row[0].box).length
+      ? [row[0].box]
+      : [],
+  );
+  const start = median(alone.map((b) => b.x));
+  const own = alone.filter((b) => Math.abs(b.x - start) <= SNAP);
+  if (own.length > 1 && own.length === alone.length)
+    spans.push([start, Math.max(...own.map(right))]);
   return spans.sort((p, q) => p[0] - q[0]);
 }
 
@@ -682,9 +694,12 @@ function cellsOf<R extends Inked>(
   const tight = Math.min(...gaps, Infinity);
   const loose = median(gaps);
   const first = rows.length ? part(rows[0]) : 0;
+  const upper = rows.filter((row) => part(row) === first);
+  const figure = (seg: Seg<R>) => NUMBER.test(textOf(seg));
   const ruledHead =
-    rows.filter((row) => part(row) === first).length <= 4 &&
-    rows.some((row) => part(row) !== first);
+    rows.some((row) => part(row) !== first) &&
+    (upper.length <= 4 ||
+      (upper.length <= 6 && !upper.flat().some((seg) => figure(seg))));
 
   /** How many levels of short rules a row of the heading is under. */
   const under = (row: Seg<R>[]) =>
@@ -708,12 +723,67 @@ function cellsOf<R extends Inked>(
     return over.length ? over : within(seg.box, columns);
   };
   const heads = ruledHead ? 0 : headLines(rows, columns);
+  const lowest = ruledHead ? upper.length - 1 : heads - 1;
+  rows = rows.map((row, r) => uncrowded(row, rows, columns, r === lowest));
+  // The column that says what a row is: not one of ticks beside it.
+  const key = Math.max(
+    0,
+    columns.findIndex((_, c) =>
+      rows
+        .slice(lowest + 1)
+        .flat()
+        .some(
+          (seg) =>
+            nearest(seg.box, columns) === c &&
+            /[\p{L}\p{N}]/u.test(textOf(seg)),
+        ),
+    ),
+  );
+  const only = (row: Seg<R>[]) =>
+    row.length === 1 && nearest(row[0].box, columns) === 0;
+  // Labels that wrap onto the line their figures are on: every one that
+  // starts in lower case is under one with nothing beside it, and no further
+  // in, as one of a group would be.
+  const lower = rows.flatMap((row, r) =>
+    r > lowest + 1 &&
+    nearest(row[0].box, columns) === 0 &&
+    /^\p{Ll}/u.test(textOf(row[0]))
+      ? [r]
+      : [],
+  );
+  const wraps =
+    lower.length > 0 &&
+    lower.every(
+      (r) =>
+        only(rows[r - 1]) &&
+        rows[r][0].box.x <= rows[r - 1][0].box.x + SNAP &&
+        part(rows[r]) === part(rows[r - 1]),
+    );
   const goesOn = wrapped(
     rows,
     columns,
     part,
     (row, next) => top(next) - low(row),
   );
+  // Set level with the space between two rows, as near each other as rows
+  // are, it is a cell over both of them, and is written in the first.
+  const mid = (row: Seg<R>[]) => midY(row[0].box);
+  const full = rows.filter((row) => row.length > 0.5 * columns.length);
+  const usual = median(full.slice(1).map((row, i) => mid(row) - mid(full[i])));
+  const beside = (r: number, above: R[][][], cells: R[][][]) => {
+    const [over, under] = [rows[r - 1], rows[r + 1]];
+    if (wraps || !under || part(under) !== part(rows[r])) return false;
+    const space = mid(under) - mid(over);
+    return (
+      full.includes(over) &&
+      full.includes(under) &&
+      space <= 1.25 * usual &&
+      Math.abs(mid(rows[r]) - (mid(under) + mid(over)) / 2) <= 0.15 * space &&
+      cells.every((cell, c) => !cell.length || !above[c].length || !c) &&
+      // The rest of a label is of a row with figures: a form has titles there.
+      (!cells[0].length || !above[0].length || over.some(figure))
+    );
+  };
   const out: R[][][][] = [];
   let last: Seg<R>[] | null = null;
   for (const [r, row] of rows.entries()) {
@@ -744,7 +814,9 @@ function cellsOf<R extends Inked>(
             (!spans && !spanning(above)))
         : goesOn.has(row) ||
           labelGoesOn(above, cells, top(row) - low(last), loose) ||
-          (cells[0].length === 0 &&
+          (wraps && lower.includes(r)) ||
+          beside(r, above, cells) ||
+          (cells[key].length === 0 &&
             filled <= columns.length / 2 &&
             filled < above.filter((cell) => cell.length).length &&
             top(row) - low(last) <= Math.max(1.25 * tight, 0.8 * loose)));
@@ -753,6 +825,77 @@ function cellsOf<R extends Inked>(
     last = row;
   }
   return out;
+}
+
+/** The run each piece `uncrowded` makes was cut from. */
+const cutOf = new WeakMap<Inked, Inked>();
+
+/** `row` with the words of neighboring cells apart where they are set so
+ *  close that they are one run: a figure at the end of a long label, over the
+ *  column of figures it is in, or, in the `lowest` line of the heading, as
+ *  many words as the columns they are over, one on each. */
+function uncrowded<R extends Inked>(
+  row: Seg<R>[],
+  rows: Seg<R>[][],
+  columns: Span[],
+  lowest: boolean,
+): Seg<R>[] {
+  return row.flatMap((seg) => {
+    const run = seg.runs[seg.runs.length - 1];
+    const words = run.text.split(" ");
+    if (words.length < 2) return [seg];
+    const unit = run.box.w / Math.max(run.text.length, 1);
+    const cut = (from: number, to: number): Seg<R> => {
+      const before = words.slice(0, from).join(" ").length;
+      const text = words.slice(from, to).join(" ");
+      const x = run.box.x + unit * (before + (from ? 1 : 0));
+      const box = { ...run.box, x, w: unit * text.length };
+      const piece = { ...run, text, box };
+      cutOf.set(piece, cutOf.get(run) ?? run);
+      return { runs: [piece], box };
+    };
+    const over = columns.flatMap(([a, z], c) =>
+      Math.min(z, right(seg.box)) - Math.max(a, seg.box.x) > 0 ? [c] : [],
+    );
+    if (over.length < 2) return [seg];
+    const free = (c: number) =>
+      !row.some((s) => s !== seg && nearest(s.box, columns) === c);
+    const used = (c: number) =>
+      rows.filter((r) => r.some((s) => nearest(s.box, columns) === c)).length >=
+      0.5 * rows.length;
+    if (lowest) {
+      const all = words.map((_, i) => cut(i, i + 1));
+      const each =
+        seg.runs.length === 1 &&
+        words.length === over.length &&
+        all.every(({ box }, i) => {
+          const [a, z] = columns[over[i]];
+          return (
+            free(over[i]) &&
+            used(over[i]) &&
+            Math.abs(midX(box) - (a + z) / 2) <= Math.max(box.w, z - a) / 2
+          );
+        });
+      return each ? all : [seg];
+    }
+    const c = over[over.length - 1];
+    const last = cut(words.length - 1, words.length);
+    const own = rows.flat().filter((s) => nearest(s.box, columns) === c);
+    const crowded =
+      over.length === 2 &&
+      free(c) &&
+      NUMBER.test(words[words.length - 1]) &&
+      !NUMBER.test(run.text) &&
+      own.length > 2 &&
+      own.filter((s) => NUMBER.test(textOf(s))).length >= 0.6 * own.length &&
+      nearest(last.box, columns) === c &&
+      midX(last.box) > columns[c][0] &&
+      midX(last.box) < columns[c][1];
+    if (!crowded) return [seg];
+    const rest = cut(0, words.length - 1);
+    const label = [...seg.runs.slice(0, -1), ...rest.runs];
+    return [{ runs: label, box: boxOf(label) }, last];
+  });
 }
 
 /** Whether `cells`, `gap` under the row `above`, are the rest of its label:
@@ -809,7 +952,8 @@ function headingOf<R extends Inked>(
   table: Found<R>,
   rest: R[],
   lay: Lay<R>,
-): R[][][] | null {
+  across: Rule[],
+): R[][][][] | null {
   const n = table.rows[0].length;
   const texts = (row: R[][][]) =>
     row.map((cell) =>
@@ -818,12 +962,13 @@ function headingOf<R extends Inked>(
         .map((run) => run.text)
         .join(" "),
     );
-  if (
-    !texts(table.rows[0])
-      .slice(1)
-      .some((t) => NUMBER.test(t))
-  )
-    return null;
+  // One row alone has a heading or is no table, whatever it holds.
+  const alone = table.rows.length === 1;
+  // A label with nothing beside it says no more than the row under it.
+  const told = table.rows
+    .map((row) => texts(row).slice(1))
+    .find((row) => row.some(Boolean));
+  if (!alone && !told?.some((t) => NUMBER.test(t))) return null;
   const columns = table.rows[0].map((_, c): Span | null => {
     const boxes = table.rows
       .filter(
@@ -850,33 +995,88 @@ function headingOf<R extends Inked>(
   const bands = near.length
     ? segsOf(lay(near)).sort((p, q) => q[0].box.y - p[0].box.y)
     : [];
-  const heading = spans.map((): R[][] => []);
+  const heading = [spans.map((): R[][] => [])];
+  // As far as one row is from the next, a heading may be from the first.
+  // The last cell says where a row is: a label may be over several.
+  const mids = table.rows
+    .map((row) => row.filter((cell) => cell.length).at(-1))
+    .flatMap((cell) => (cell ? [midY(boxOf(cell.flat()))] : []));
+  const steps = mids.slice(1).map((y, i) => y - mids[i]);
+  const pitch = Math.min(...steps.filter((step) => step > unit), Infinity);
+  const reach = Math.max(1.8 * unit, pitch < 4 * unit ? 0.8 * pitch : 0);
   let top = table.box.y;
   let lines = 0;
+  // The first group's label may be between the heading and the table.
+  const [label, over] = bands;
+  const labeled =
+    over?.length === n &&
+    n > 2 &&
+    label.length === 1 &&
+    wordCount(label[0]) <= 5 &&
+    Math.abs(label[0].box.x - spans[0][0]) <= SNAP &&
+    top - bottom(label[0].box) < reach;
+  if (labeled) {
+    bands.shift();
+    top = label[0].box.y;
+  }
   for (const band of bands) {
     if (lines === 3) break;
     const low = Math.max(...band.map((seg) => bottom(seg.box)));
     const at = band.map((seg) => nearest(seg.box, spans));
+    // A heading over several others has its rule between it and them.
+    const parting = across.some(
+      (r) =>
+        r.at > low - SNAP &&
+        r.at < top + SNAP &&
+        midX(band[0].box) > r.from &&
+        midX(band[0].box) < r.to &&
+        r.to - r.from < 0.8 * table.box.w,
+    );
     const own =
-      top - low < 1.5 * unit &&
+      top - low < (!lines ? reach : parting ? 2 * reach : 1.5 * unit) &&
       new Set(at).size === band.length &&
       band.length >= (lines ? 1 : Math.max(2, 0.5 * n)) &&
       !CAPTION.test(textOf(band[0])) &&
       band.every(
         (seg, i) =>
           wordCount(seg) <= 5 &&
-          right(seg.box) > spans[at[i]][0] - unit &&
-          seg.box.x < spans[at[i]][1] + unit &&
-          (!spans[at[i] + 1] || right(seg.box) < spans[at[i] + 1][0] + unit),
+          ((lines && parting) ||
+            (right(seg.box) > spans[at[i]][0] - unit &&
+              seg.box.x < spans[at[i]][1] + unit &&
+              (!spans[at[i] + 1] ||
+                right(seg.box) < spans[at[i] + 1][0] + unit))),
       ) &&
       band.filter((seg) => NUMBER.test(textOf(seg))).length <=
         0.3 * band.length;
     if (!own) break;
-    band.forEach((seg, i) => heading[at[i]].unshift(seg.runs));
+    if (lines && parting) heading.unshift(spans.map((): R[][] => []));
+    band.forEach((seg, i) => {
+      // One over a rule of its own is over every column the rule is.
+      const under = lines
+        ? across.find(
+            (r) =>
+              r.at > midY(seg.box) &&
+              r.at < top + SNAP &&
+              r.from <= seg.box.x + SNAP &&
+              r.to >= right(seg.box) - SNAP &&
+              r.to - r.from < 0.8 * table.box.w,
+          )
+        : undefined;
+      const over = under
+        ? spans.flatMap(([a, z], c) =>
+            (a + z) / 2 > under.from && (a + z) / 2 < under.to ? [c] : [],
+          )
+        : [];
+      for (const c of over.length ? over : [at[i]])
+        heading[0][c].unshift(seg.runs);
+    });
     top = Math.min(...band.map((seg) => seg.box.y));
     lines += 1;
   }
-  return lines ? heading : null;
+  if (alone && heading.at(-1)!.some((cell) => !cell.length)) return null;
+  if (!lines) return null;
+  if (labeled) heading.push(spans.map((_, c) => (c ? [] : [label[0].runs])));
+  return heading;
 }
 
 /** The lines of `rows` that go on from the one above, its cells wrapped: the
@@ -924,11 +1124,13 @@ function spanning<R>(row: R[][][]): boolean {
 }
 
 /** A table's last touches: columns no row tells apart made one, and each
- *  one's alignment. Null for what has come to fewer than two of either. */
+ *  one's alignment. Null for what has come to fewer than `least` rows, or
+ *  than two columns. */
 function finished<R extends Inked>(
   rows: R[][][][],
   box: Box,
   runs: R[],
+  least = 2,
 ): Found<R> | null {
   for (let c = 0; rows.length && c + 1 < rows[0].length;) {
     const apart = rows.some(
@@ -943,10 +1145,10 @@ function finished<R extends Inked>(
         ...row.slice(c + 2),
       ]);
   }
-  if (rows.length < 2 || rows[0].length < 2) return null;
+  if (rows.length < least || rows[0].length < 2) return null;
   const inside = new Set(rows.flat(3));
   const around = runs.filter((r) => inside.has(r));
-  if (around.length < 4) return null;
+  if (around.length < (least === 1 ? 3 : 4)) return null;
   return {
     box: union(box, boxOf(around)),
     rows,
@@ -991,6 +1193,60 @@ function sided(box: Box, down: Rule[]): boolean {
   return joins(box.x) && joins(right(box));
 }
 
+/** Whether `set` are the lines across a chart: evenly drawn, and between most
+ *  of them nothing. */
+function gridlines(set: Rule[], runs: Inked[]): boolean {
+  const steps = set.slice(1).map((rule, i) => rule.at - set[i].at);
+  const step = median(steps);
+  const even = steps.filter((s) => Math.abs(s - step) <= 0.1 * step);
+  // Two charts one over the other share the lines' ends, and not the space.
+  if (even.length < 4 || even.length < 0.8 * steps.length) return false;
+  const blank = set.slice(1).filter((rule, i) =>
+    runs.every(({ box }) => {
+      const inside = midX(box) > rule.from && midX(box) < rule.to;
+      return !inside || midY(box) < set[i].at || midY(box) > rule.at;
+    }),
+  );
+  return blank.length > 0.5 * steps.length;
+}
+
+/** The row just past the outermost of `set`, `step` above it or below, where
+ *  a rule is drawn between rows and none around them: set in `columns` as
+ *  the rows inside are, with as many figures. */
+function pastRules<R extends Inked>(
+  set: Rule[],
+  side: 1 | -1,
+  rows: Seg<R>[][],
+  columns: Span[],
+  runs: R[],
+  lay: Lay<R>,
+): Seg<R>[] | null {
+  const edge = side < 0 ? set[0] : set[set.length - 1];
+  const step = median(set.slice(1).map((rule, i) => rule.at - set[i].at));
+  const near = runs.filter(({ box }) => {
+    const off = side * (midY(box) - edge.at);
+    return (
+      off > 0 && off < step && midX(box) > edge.from && midX(box) < edge.to
+    );
+  });
+  const lines = near.length ? segsOf(lay(near)) : [];
+  if (lines.length !== 1) return null;
+  const figures = (row: Seg<R>[]) =>
+    row.filter((seg) => NUMBER.test(textOf(seg))).length;
+  const own = lines[0].flatMap((seg) => apart(seg, columns));
+  const at = own.map((seg) => within(seg.box, columns));
+  const fits =
+    at.every((over) => over.length === 1) &&
+    new Set(at.flat()).size === own.length;
+  const usual = median(rows.map(figures));
+  return fits &&
+    usual > 0 &&
+    own.length >= 0.5 * columns.length &&
+    figures(own) >= 0.8 * usual
+    ? own
+    : null;
+}
+
 function ruled<R extends Inked>(
   { across, down }: Rules,
   runs: R[],
@@ -1020,6 +1276,7 @@ function ruled<R extends Inked>(
   for (const set of sets) {
     if (set.length < 2) continue;
     set.sort((a, b) => a.at - b.at);
+    if (gridlines(set, runs)) continue;
     const [a, z] = [set[0].from - SNAP, set[0].to + SNAP];
     const parts = set.slice(1).map((rule, i) => {
       const inside = runs.filter(
@@ -1095,6 +1352,22 @@ function ruled<R extends Inked>(
       rows.splice(0, captioned);
       const columns = columnsOf(rows);
       const breaks = set.slice(i + 1, end + 1).map((r) => r.at);
+      const single = parts.slice(i, end + 1).every((part) => part.length === 1);
+      if (single && end > i && !captioned) {
+        // Another table's rules may go on, further off than a row is.
+        const own = set.slice(i, end + 2);
+        const step = median(own.slice(1).map((r, k) => r.at - own[k].at));
+        const ends = (rule: Rule, next: Rule | undefined) =>
+          !next || Math.abs(next.at - rule.at) > 2 * step;
+        const past = (side: 1 | -1) =>
+          pastRules(own, side, rows, columns, runs, lay);
+        const over = ends(set[i], set[i - 1]) ? past(-1) : null;
+        const under = ends(set[end + 1], set[end + 2]) ? past(1) : null;
+        if (over) breaks.unshift(set[i].at);
+        if (over) rows.unshift(over);
+        if (under) breaks.push(set[end + 1].at);
+        if (under) rows.push(under);
+      }
       const top = captioned
         ? Math.min(...rows[0].map((seg) => seg.box.y))
         : set[i].at;
@@ -1304,7 +1577,7 @@ function listed<R extends Inked>(
 
 // ---- with no lines -----------------------------------------------------------
 
-const NUMBER = /^[^\p{L}]{0,3}\d[\d.,:/%\s–-]*\S{0,3}$/u;
+const NUMBER = /^[^\p{L}]{0,3}\d[\d.,:/%±\s–-]*\S{0,3}$/u;
 /** A formula's next term, which starts at its sign. */
 const TERM = /^[=+×÷]\s*\p{L}/u;
 /** A word that is only the dots leading from a label to its figure. */
@@ -1674,13 +1947,216 @@ function shading(r: Rule, down: Rule[]): boolean {
   const beside = (gap: (v: Rule) => number) =>
     down.some(
       (v) =>
-        !v.edge &&
+        // Or the shading of the whole cell, which goes on past the line's.
+        (!v.edge || (v.from < r.at - SNAP && v.to > r.at + SNAP)) &&
         v.from <= r.at &&
         v.to >= r.at &&
         gap(v) > SNAP &&
         gap(v) < CELL_MARGIN,
     );
   return r.edge && beside((v) => r.from - v.at) && beside((v) => v.at - r.to);
+}
+
+/** What the shading of every other row leaves undrawn: the lines around the
+ *  rows between, which are as white as the page. Bands of shaded cells in the
+ *  same columns are one table where what is between each two of them is set
+ *  in those columns too, or is a label over some of them. */
+function striped<R extends Inked>(
+  { across, down }: Rules,
+  runs: R[],
+  lay: Lay<R>,
+): Rules {
+  const added: Rules = { across: [], down: [] };
+  const bands = webs({ across, down })
+    .filter(
+      (web) => web.down.every((v) => v.edge) && !shades(web, across, runs),
+    )
+    .map((web) => ({
+      xs: positions(web.down.map((v) => v.at)),
+      ys: positions(web.across.map((h) => h.at)),
+    }))
+    .filter(({ xs, ys }) => xs.length > 1 && ys.length > 1)
+    .sort((p, q) => p.ys[0] - q.ys[0]);
+  for (const set of alike(bands)) {
+    // A box around a title or a note shows no columns: it is between two
+    // bands that do, or it is not the table's.
+    while (set.length && set[0].xs.length < 3) set.shift();
+    while (set.length && set[set.length - 1].xs.length < 3) set.pop();
+    if (set.length < 2) continue;
+    const xs = set
+      .map((band) => band.xs)
+      .reduce((a, b) => (b.length > a.length ? b : a));
+    const n = xs.length - 1;
+    const row = Math.min(
+      ...set.flatMap(({ ys }) => ys.slice(1).map((y, i) => y - ys[i])),
+    );
+    const linesIn = (from: number, to: number) => {
+      const own = runs.filter(
+        ({ box }) =>
+          midX(box) > xs[0] &&
+          midX(box) < xs[n] &&
+          midY(box) > from &&
+          midY(box) < to,
+      );
+      return own.length
+        ? segsOf(lay(own)).sort((p, q) => midY(p[0].box) - midY(q[0].box))
+        : [];
+    };
+    // A line with something in every column is in them all, though a word of
+    // it, a heading's, be wider than its column.
+    const placed = (line: Seg<R>[]) =>
+      line.every((seg, c) => stretch(xs, midX(seg.box)) === c) &&
+      line.length === n;
+    const crosses = (line: Seg<R>[], x: number) =>
+      !placed(line) &&
+      line.some((seg) =>
+        seg.runs.some((r) => r.box.x < x - SNAP && right(r.box) > x + SNAP),
+      );
+    const fits = (line: Seg<R>[]) =>
+      line.length > 1 && !xs.some((x) => crosses(line, x));
+    // Between each two bands, the rows there: none where they nearly touch.
+    const gaps = set.slice(1).map((band, i) => {
+      const top = set[i].ys[set[i].ys.length - 1];
+      const low = band.ys[0];
+      return { top, low, lines: linesIn(top, low) };
+    });
+    const lines = gaps.flatMap((gap) => gap.lines);
+    const rows = lines.filter((line) => line.length > 1);
+    const together = gaps.every(({ top, low, lines }) =>
+      lines.length ? low - top >= 0.6 * row : low - top < 0.6 * row,
+    );
+    if (
+      !together ||
+      (lines.length ? rows.length < 0.5 * lines.length : set.length < 3) ||
+      rows.filter(fits).length < 0.7 * rows.length
+    ) {
+      // Labels alone, one between each two bands, are a table's as well.
+      const labels = together && gaps.every((gap) => gap.lines.length === 1);
+      if (!labels) continue;
+    }
+    /** Draw the lines around the rows that `lines` are, from `top` to `low`. */
+    const draw = (lines: Seg<R>[][], top: number, low: number) => {
+      let from = top;
+      let open = lines.slice(0, 1);
+      const close = (to: number) => {
+        for (const x of xs)
+          if (!open.some((line) => crosses(line, x)))
+            added.down.push({ at: x, from, to, edge: true });
+        from = to;
+      };
+      lines.slice(1).forEach((line, i) => {
+        const above = lines[i];
+        // Closer than one row is to the next, it is the same row's.
+        if (midY(line[0].box) - midY(above[0].box) < 0.9 * row) {
+          open.push(line);
+          return;
+        }
+        const at = (midY(line[0].box) + midY(above[0].box)) / 2;
+        close(at);
+        open = [line];
+        // Under a label with none beside it, a row is of the label's group.
+        const labeled = line.length < 2 || line[0].box.x < xs[1] - SNAP;
+        const start = labeled ? xs[0] : xs[1];
+        added.across.push({ at, from: start, to: xs[n], edge: true });
+      });
+      close(low);
+    };
+    for (const { top, low, lines } of gaps) draw(lines, top, low);
+    // The rows before the first band, and after the last, have none either.
+    for (const side of [-1, 1] as const) {
+      const { ys } = side < 0 ? set[0] : set[set.length - 1];
+      const edge = side < 0 ? ys[0] : ys[ys.length - 1];
+      const ahead =
+        side < 0
+          ? linesIn(edge - 4 * row, edge).reverse()
+          : linesIn(edge, edge + 4 * row);
+      const past: Seg<R>[][] = [];
+      let at = edge;
+      let kept = 0;
+      for (const line of ahead) {
+        const mid = midY(line[0].box);
+        const step = Math.abs(mid - at);
+        if (step > (past.length ? 1.25 : 0.75) * row || step < 0.3 * row) break;
+        past.push(line);
+        at = mid;
+        // A label is a table's if a row of it is on the other side.
+        if (fits(line) && line.length >= 0.5 * n) kept = past.length;
+        else if (line.length > 1) break;
+      }
+      if (!kept) continue;
+      past.length = kept;
+      if (side < 0) past.reverse();
+      const outer = past[side < 0 ? 0 : kept - 1];
+      const end = midY(outer[0].box) + (side * row) / 2;
+      added.across.push({ at: end, from: xs[0], to: xs[n], edge: true });
+      draw(past, Math.min(end, edge), Math.max(end, edge));
+    }
+  }
+  return added;
+}
+
+/** `bands` by table, top to bottom: ones as wide as each other, whose sides
+ *  between are all among those of the one with the most, and none further
+ *  from the last than rows are. */
+function alike<B extends { xs: number[]; ys: number[] }>(bands: B[]): B[][] {
+  const near = (a: number, b: number) => Math.abs(a - b) <= SNAP;
+  const within = (p: B, q: B) =>
+    p.xs.every((x) => q.xs.some((other) => near(x, other)));
+  const sets: B[][] = [];
+  for (const band of bands) {
+    const set = sets.find((own) => {
+      const last = own[own.length - 1];
+      const height = Math.min(
+        ...[last, band].map(({ ys }) => ys[ys.length - 1] - ys[0]),
+      );
+      return (
+        near(last.xs[0], band.xs[0]) &&
+        near(last.xs[last.xs.length - 1], band.xs[band.xs.length - 1]) &&
+        band.ys[0] >= last.ys[last.ys.length - 1] - SNAP &&
+        band.ys[0] - last.ys[last.ys.length - 1] < 8 * height &&
+        own.every((other) => within(other, band) || within(band, other))
+      );
+    });
+    if (set) set.push(band);
+    else sets.push([band]);
+  }
+  return sets;
+}
+
+/** Whether `web` is only the shading of some cells of a table set between
+ *  two of `rules`, which run past it above and below: some of `runs` are in
+ *  its rows and beside it. */
+function shades(web: Rules, rules: Rule[], runs: Inked[]): boolean {
+  if (web.down.some((v) => !v.edge)) return false;
+  const top = Math.min(...web.down.map((v) => v.from));
+  const low = Math.max(...web.down.map((v) => v.to));
+  const from = Math.min(...web.down.map((v) => v.at));
+  const to = Math.max(...web.down.map((v) => v.at));
+  const over = rules.filter(
+    (r) =>
+      !r.edge &&
+      r.from <= from + SAME_ENDS &&
+      r.to >= to - SAME_ENDS &&
+      r.to - r.from > MIN_RULE,
+  );
+  const ends = (p: Rule, q: Rule) =>
+    Math.abs(p.from - q.from) <= SAME_ENDS &&
+    Math.abs(p.to - q.to) <= SAME_ENDS;
+  return over.some(
+    (p) =>
+      p.at <= top + SNAP &&
+      over.some(
+        (q) =>
+          q.at >= low - SNAP && ends(p, q) && q.at - p.at > 2 * (low - top),
+      ) &&
+      runs.some(
+        ({ box }) =>
+          midY(box) > top &&
+          midY(box) < low &&
+          ((midX(box) < from && midX(box) > p.from) ||
+            (midX(box) > to && midX(box) < p.to)),
+      ),
+  );
 }
 
 // ---- a page -----------------------------------------------------------------
@@ -1702,7 +2178,9 @@ export function findTables<R extends Inked>(
   const take = (found: Found<R>[]) => {
     for (const table of found) {
       const held = new Set(table.rows.flat(3));
-      const inside = new Set([...held].map((run) => cutFrom.get(run) ?? run));
+      const whole = (run: R) =>
+        cutFrom.get(run) ?? (cutOf.get(run) as R | undefined) ?? run;
+      const inside = new Set([...held].map(whole));
       const left = new Set(rest);
       // Not one that shares its text with one already found.
       if ([...inside].some((run) => !left.has(run))) continue;
@@ -1722,10 +2200,6 @@ export function findTables<R extends Inked>(
     across: merged(drawn.across).filter((r) => !shading(r, down)),
     down,
   };
-  for (const web of webs(rules)) {
-    const table = grid(web, rest, lay, cutFrom);
-    take(table ? [table] : []);
-  }
   // As they are drawn: made one with a longer line, a frame's side is lost.
   const frames = framesOf(drawn);
   const own = (r: Rule) => !r.edge;
@@ -1733,15 +2207,40 @@ export function findTables<R extends Inked>(
     across: merged(drawn.across.filter(own)),
     down: merged(drawn.down.filter(own)),
   };
-  for (const set of framed(rest, lay, frames)) take(ruled(lines, set, lay));
-  for (const set of framed(rest, lay, frames)) take(unruled(set, lay));
-  for (const table of tables) {
-    const heading = headingOf(table, rest, lay);
-    if (!heading) continue;
-    const held = new Set(heading.flat(2));
+  const between = striped(rules, rest, lay);
+  rules.across = merged([...rules.across, ...between.across]);
+  rules.down = merged([...rules.down, ...between.down]);
+  /** Take the heading set above `table`, if there is one. */
+  const head = (table: Found<R>) => {
+    const heading = headingOf(table, rest, lay, lines.across);
+    if (!heading) return;
+    const held = new Set(heading.flat(3));
     rest = rest.filter((run) => !held.has(run));
-    table.rows.unshift(heading);
+    table.rows.unshift(...heading);
     table.box = union(table.box, boxOf([...held]));
-  }
+  };
+  const grids = (some: Rules[]) => {
+    for (const web of some) {
+      const table = grid(web, rest, lay, cutFrom);
+      // One row is a table with a heading above it, if lines are drawn around
+      // it: shading may be the first of a table's stripes.
+      if (table?.rows.length === 1) {
+        const shade = web.down.every((v) => v.edge);
+        if (shade || !headingOf(table, rest, lay, lines.across)) {
+          cutFrom.clear();
+          continue;
+        }
+        take([table]);
+        head(table);
+      } else take(table ? [table] : []);
+    }
+  };
+  const all = webs(rules);
+  const shaded = all.filter((web) => shades(web, rules.across, rest));
+  grids(all.filter((web) => !shaded.includes(web)));
+  for (const set of framed(rest, lay, frames)) take(ruled(lines, set, lay));
+  grids(shaded);
+  for (const set of framed(rest, lay, frames)) take(unruled(set, lay));
+  for (const table of tables) head(table);
   return { tables, rest: [...rest, ...turned] };
 }
