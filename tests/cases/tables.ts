@@ -1566,6 +1566,29 @@ export const tables: Case[] = [
     ],
   },
   {
+    name: "tables-not-the-points-of-a-drawing",
+    about:
+      "Single letters at some of the crossings of a drawing's lines name its points, and are in no cells.",
+    pages: [
+      (pen) => {
+        for (const i of [0, 1, 2, 3]) {
+          pen.stroke(X, TOP + i * 40, X + 120, TOP + i * 40);
+          pen.stroke(X + i * 40, TOP, X + i * 40, TOP + 120);
+        }
+        for (const [text, c, r] of [
+          ["b", 0, 0],
+          ["f", 1, 0],
+          ["c", 2, 0],
+          ["e", 0, 1],
+          ["a", 0, 2],
+          ["d", 2, 2],
+        ] as const)
+          pen.text(X + c * 40 + 6, TOP + r * 40 + 14, text);
+      },
+    ],
+    blocks: ["p b", "p e", "p a", "p f", "p c", "p d"],
+  },
+  {
     name: "tables-not-a-list-in-a-box",
     about:
       "Words listed in two columns in a drawn box are read down each: the box's top and bottom are no table's rules.",

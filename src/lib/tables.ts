@@ -337,6 +337,15 @@ function grid<R extends Inked>(
       held.size < (headed ? FILLED / 2 : FILLED) * all.size)
   )
     return null;
+  // Panels of color side by side, one of them the height of all the others
+  // and full of lines, are a page's.
+  const colored = [...web.down, ...web.across].every((line) => line.edge);
+  const panel = [...held].some(
+    ([key, list]) =>
+      new Set(cells.among(key).map((i) => Math.floor(i / cols))).size ===
+        rows && lay(list).length > 2 * rows + 2,
+  );
+  if (colored && rows > 1 && panel) return null;
   // A frame with most of its text in one box is a picture's or a page's.
   const spoken = [...held.values()].filter((list) =>
     list.some((run) => /[\p{L}\p{N}]/u.test(run.text)),
@@ -1228,6 +1237,17 @@ function gridlines(set: Rule[], runs: Inked[]): boolean {
   const even = steps.filter((s) => Math.abs(s - step) <= 0.1 * step);
   // Two charts one over the other share the lines' ends, and not the space.
   if (even.length < 4 || even.length < 0.8 * steps.length) return false;
+  // Lines nearer each other than the type on them is high are a pattern
+  // behind it.
+  const [top, low] = [set[0].at, set[set.length - 1].at];
+  const over = runs.filter(
+    ({ box }) =>
+      midY(box) > top &&
+      midY(box) < low &&
+      midX(box) > set[0].from &&
+      midX(box) < set[0].to,
+  );
+  if (over.length && step < median(over.map((run) => run.size))) return true;
   const blank = set.slice(1).filter((rule, i) =>
     runs.every(({ box }) => {
       const inside = midX(box) > rule.from && midX(box) < rule.to;
@@ -2254,11 +2274,34 @@ function framed<R extends Inked>(runs: R[], lay: Lay<R>, frames: Box[]): R[][] {
 function unruled<R extends Inked>(runs: R[], lay: Lay<R>): Found<R>[] {
   const bands = segsOf(lay(runs));
   const read = paragraphs(bands);
-  return among(
+  const found = among(
     bands.map((band) => band.filter((seg) => !read.has(seg))),
     0,
     [...read].map((seg) => seg.box),
   );
+  // A few loosely set lines of a paragraph, which goes on right above them
+  // and right below, are no table.
+  return found.filter(({ box, rows }) => {
+    const words = rows.flat(3);
+    if (rows.length > 4 || words.some((run) => /\d/.test(run.text)))
+      return true;
+    const pitch = box.h / rows.length;
+    const goesOn = (gap: (other: Box) => number) =>
+      bands
+        .flat()
+        .some(
+          (seg) =>
+            gap(seg.box) > -SNAP &&
+            gap(seg.box) < 0.75 * pitch &&
+            wordCount(seg) >= 5 &&
+            Math.min(right(box), right(seg.box)) - Math.max(box.x, seg.box.x) >
+              0.8 * box.w,
+        );
+    return !(
+      goesOn((other) => box.y - bottom(other)) &&
+      goesOn((other) => other.y - bottom(box))
+    );
+  });
 }
 
 /** The stretches of `bands` that are lines of a paragraph. A page set in
@@ -3098,6 +3141,17 @@ export function findTables<R extends Inked>(
         cutFrom.get(run) ?? (cutOf.get(run) as R | undefined) ?? run;
       const inside = new Set([...held].map(whole));
       const left = new Set(rest);
+      // Single letters in some of the cells name the points of a drawing.
+      const cells = table.rows.flat().map((cell) => cell.flat());
+      if (
+        cells.some((cell) => !cell.length) &&
+        cells.every(
+          (cell) =>
+            !cell.length ||
+            (cell.length === 1 && /^\p{L}$/u.test(cell[0].text.trim())),
+        )
+      )
+        continue;
       // Not one that shares its text with one already found.
       if ([...inside].some((run) => !left.has(run))) continue;
       // A run cut at the table's edge leaves what is past it.
@@ -3118,6 +3172,10 @@ export function findTables<R extends Inked>(
   // As they are drawn: made one with a longer line, a frame's side is lost.
   const frames = framesOf(drawn);
   const own = (r: Rule) => !r.edge;
+  // The edge of a shape at the page's own bounds no cell.
+  const bleeds = (r: Rule, end: number) => r.edge && end <= 1;
+  rules.across = rules.across.filter((r) => !bleeds(r, r.at));
+  rules.down = rules.down.filter((r) => !bleeds(r, r.from));
   const lines = {
     across: merged(drawn.across.filter(own)),
     down: merged(drawn.down.filter(own)),
