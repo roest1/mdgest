@@ -186,24 +186,37 @@ async function findDrawn(
   const rules: Rules = { across: [], down: [] };
   const toPage = page.getViewport({ scale: 1 }).transform as Matrix;
   let ctm: Matrix = [1, 0, 0, 1, 0, 0];
-  const stack: Matrix[] = [];
+  // Where on the page what is drawn can be seen, taking a clip to be the box
+  // around its path. The path that sets one comes after the operator that
+  // says so, and is itself drawn under the clip before it.
+  const { width: w, height: h } = page.getViewport({ scale: 1 });
+  let seen: Box = { x: 0, y: 0, w, h };
+  let clips = false;
+  const stack: { ctm: Matrix; seen: Box }[] = [];
+  const restore = () => {
+    ({ ctm, seen } = stack.pop() ?? { ctm, seen });
+  };
   for (let i = 0; i < fnArray.length; i++) {
     const args = argsArray[i] as unknown[] | null;
     switch (fnArray[i]) {
       case OPS.save:
       case OPS.beginGroup:
-        stack.push(ctm);
+        stack.push({ ctm, seen });
         break;
       case OPS.restore:
       case OPS.endGroup:
       case OPS.paintFormXObjectEnd:
-        ctm = stack.pop() ?? ctm;
+        restore();
+        break;
+      case OPS.clip:
+      case OPS.eoClip:
+        clips = true;
         break;
       case OPS.transform:
         ctm = mul(ctm, args as Matrix);
         break;
       case OPS.paintFormXObjectBegin: {
-        stack.push(ctm);
+        stack.push({ ctm, seen });
         // pdf.js packs it as a Float32Array, not the array the types say.
         const m = args?.[0] as ArrayLike<number> | null | undefined;
         if (m?.length === 6) ctm = mul(ctm, Array.from(m) as Matrix);
@@ -235,9 +248,17 @@ async function findDrawn(
         break;
       case OPS.constructPath: {
         const [op, data] = args as [number, unknown[]];
-        // Not a path only clipped to, which draws nothing.
-        if (op !== OPS.endPath && data?.[0] instanceof Float32Array)
-          noteRules(rules, data[0], STROKES.has(op), mul(toPage, ctm));
+        const path = data?.[0];
+        if (path instanceof Float32Array) {
+          const m = mul(toPage, ctm);
+          const shapes = shapesOf(path, m);
+          // Not a path only clipped to, which draws nothing.
+          if (op !== OPS.endPath)
+            noteRules(rules, shapes, STROKES.has(op), seen);
+          const points = shapes.flatMap((shape) => shape.points);
+          if (clips && points.length) seen = overlap(seen, around(points));
+        }
+        clips = false;
         break;
       }
     }
@@ -268,58 +289,26 @@ const MIN_DOWN = 5;
  *  one, one, three, two and none. */
 const PATH_POINTS = [1, 1, 3, 2, 0];
 
-/** Note the lines across and down the page that a path draws: its straight
- *  sides where they are stroked, a filled shape thin enough to be a line,
- *  and the sides of any other filled box, whose edges bound what is in it
- *  as a line would. `m` takes the path to the page. */
-function noteRules(
-  rules: Rules,
-  path: Float32Array,
-  stroked: boolean,
-  m: Matrix,
-) {
-  let edge = false;
-  const note = ([x0, y0]: number[], [x1, y1]: number[]) => {
-    const [w, h] = [Math.abs(x1 - x0), Math.abs(y1 - y0)];
-    if (h <= SLANT_PT && w >= MIN_ACROSS)
-      rules.across.push({
-        at: (y0 + y1) / 2,
-        from: Math.min(x0, x1),
-        to: Math.max(x0, x1),
-        edge,
-      });
-    else if (w <= SLANT_PT && h >= MIN_DOWN)
-      rules.down.push({
-        at: (x0 + x1) / 2,
-        from: Math.min(y0, y1),
-        to: Math.max(y0, y1),
-        edge,
-      });
-  };
-  let shape: [number, number][] = [];
-  let sides: [number, number][][] = [];
-  let curved = false;
-  const close = () => {
-    if (shape.length > 1) {
-      const { x, y, w, h } = around(shape);
-      edge = !stroked && Math.min(w, h) > RULE_PT;
-      if (!stroked && Math.min(w, h) <= RULE_PT) {
-        if (w > h) note([x, y + h / 2], [x + w, y + h / 2]);
-        else note([x + w / 2, y], [x + w / 2, y + h]);
-      } else if (stroked || (!curved && shape.length <= 5))
-        for (const [a, b] of sides) note(a, b);
-    }
-    shape = [];
-    sides = [];
-    curved = false;
-  };
+/** One stretch of a path, drawn without lifting the pen, on the page: its
+ *  points, and which of its sides are straight. */
+interface Shape {
+  points: [number, number][];
+  sides: [number, number][][];
+  curved: boolean;
+}
+
+function shapesOf(path: Float32Array, m: Matrix): Shape[] {
+  const shapes: Shape[] = [];
+  let shape: Shape = { points: [], sides: [], curved: false };
   for (let i = 0; i < path.length;) {
     const step = path[i++];
     const count = PATH_POINTS[step];
-    if (count === undefined) return;
-    if (step === 0) close();
+    if (count === undefined) break;
+    if (step === 0 || !shapes.length)
+      shapes.push((shape = { points: [], sides: [], curved: false }));
+    const { points, sides } = shape;
     if (count === 0) {
-      if (shape.length > 1) sides.push([shape[shape.length - 1], shape[0]]);
+      if (points.length > 1) sides.push([points[points.length - 1], points[0]]);
       continue;
     }
     const p: [number, number] = [
@@ -328,11 +317,59 @@ function noteRules(
     ];
     i += 2 * count;
     Util.applyTransform(p, m); // in place
-    if (step === 1 && shape.length) sides.push([shape[shape.length - 1], p]);
-    if (count > 1) curved = true;
-    shape.push(p);
+    if (step === 1 && points.length) sides.push([points[points.length - 1], p]);
+    if (count > 1) shape.curved = true;
+    points.push(p);
   }
-  close();
+  return shapes;
+}
+
+/** What `a` and `b` share: a box of no size where they share nothing. */
+function overlap(a: Box, b: Box): Box {
+  const x = Math.max(a.x, b.x);
+  const y = Math.max(a.y, b.y);
+  return {
+    x,
+    y,
+    w: Math.max(0, Math.min(a.x + a.w, b.x + b.w) - x),
+    h: Math.max(0, Math.min(a.y + a.h, b.y + b.h) - y),
+  };
+}
+
+/** Note the lines across and down the page that a path draws: its straight
+ *  sides where they are stroked, a filled shape thin enough to be a line,
+ *  and the sides of any other filled box, whose edges bound what is in it
+ *  as a line would. Only what is in `seen` is there to be read: a pattern
+ *  runs on under the edge of the picture it is clipped to. */
+function noteRules(rules: Rules, shapes: Shape[], stroked: boolean, seen: Box) {
+  // A line along the clip's own edge still shows half its width.
+  const [left, top] = [seen.x - SLANT_PT, seen.y - SLANT_PT];
+  const [right, low] = [seen.x + seen.w + SLANT_PT, seen.y + seen.h + SLANT_PT];
+  const note = ([x0, y0]: number[], [x1, y1]: number[], edge: boolean) => {
+    const [w, h] = [Math.abs(x1 - x0), Math.abs(y1 - y0)];
+    const [x, y] = [(x0 + x1) / 2, (y0 + y1) / 2];
+    if (h <= SLANT_PT && w >= MIN_ACROSS) {
+      const from = Math.max(Math.min(x0, x1), left);
+      const to = Math.min(Math.max(x0, x1), right);
+      if (y >= top && y <= low && to - from >= MIN_ACROSS)
+        rules.across.push({ at: y, from, to, edge });
+    } else if (w <= SLANT_PT && h >= MIN_DOWN) {
+      const from = Math.max(Math.min(y0, y1), top);
+      const to = Math.min(Math.max(y0, y1), low);
+      if (x >= left && x <= right && to - from >= MIN_DOWN)
+        rules.down.push({ at: x, from, to, edge });
+    }
+  };
+  for (const { points, sides, curved } of shapes) {
+    if (points.length < 2) continue;
+    const { x, y, w, h } = around(points);
+    if (stroked) for (const [a, b] of sides) note(a, b, false);
+    else if (Math.min(w, h) <= RULE_PT) {
+      if (w > h) note([x, y + h / 2], [x + w, y + h / 2], false);
+      else note([x + w / 2, y], [x + w / 2, y + h], false);
+    } else if (!curved && points.length <= 5)
+      for (const [a, b] of sides) note(a, b, true);
+  }
 }
 
 function canvasOf(w: number, h: number): HTMLCanvasElement {

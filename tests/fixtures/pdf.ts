@@ -14,7 +14,12 @@ import {
   PDFString,
   StandardFontEmbedder,
   StandardFonts,
+  clip,
+  endPath,
   grayscale,
+  popGraphicsState,
+  pushGraphicsState,
+  rectangle,
   type PDFFont,
 } from "pdf-lib";
 import { solidPng } from "./png";
@@ -75,6 +80,8 @@ type Op =
   /** A filled box: a line drawn as one, or the shade behind a cell. */
   | { kind: "fill"; x: number; y: number; w: number; h: number; shade: number }
   | { kind: "stroke"; x: number; y: number; to: [number, number] }
+  | { kind: "clip"; x: number; y: number; w: number; h: number }
+  | { kind: "unclip" }
   | { kind: "undecodable"; x: number; y: number; w: number; h: number }
   | {
       kind: "inline";
@@ -202,6 +209,14 @@ export class Pen {
     this.ops.push({ kind: "fill", x, y, w, h, shade });
   }
 
+  /** What `draw` draws, seen only inside the box at (`x`, `y`), top-left.
+   *  Inline images are not held to it: they are drawn after the rest. */
+  clipped(x: number, y: number, w: number, h: number, draw: Draw): void {
+    this.ops.push({ kind: "clip", x, y, w, h });
+    draw(this);
+    this.ops.push({ kind: "unclip" });
+  }
+
   /** A link annotation over the box at (`x`, `y`), top-left. */
   link(x: number, y: number, w: number, h: number, url: string): void {
     this.ops.push({ kind: "link", x, y, w, h, url });
@@ -309,6 +324,15 @@ export async function buildPdf(
           end: { x: op.to[0], y: PAGE_H - op.to[1] },
           thickness: 0.5,
         });
+      } else if (op.kind === "clip") {
+        page.pushOperators(
+          pushGraphicsState(),
+          rectangle(op.x, PAGE_H - op.y - op.h, op.w, op.h),
+          clip(),
+          endPath(),
+        );
+      } else if (op.kind === "unclip") {
+        page.pushOperators(popGraphicsState());
       } else if (op.kind === "inline") {
         inline += inlineImage(op);
       } else if (op.kind === "undecodable") {

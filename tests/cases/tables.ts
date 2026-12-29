@@ -684,4 +684,20 @@ export const tables: Case[] = [
     ],
     blocks: [`p ${joined(prose(3))}`],
   },
+  {
+    name: "tables-not-a-clipped-pattern",
+    about:
+      "A pattern of boxes that runs on under the page, clipped to a picture above it, draws no lines around the words below.",
+    pages: [
+      (pen) => {
+        pen.clipped(X, 40, 420, 40, (under) => {
+          for (let r = 0; r < 5; r++)
+            for (let c = 0; c < 4; c++)
+              under.fill(X + c * 105, 40 + r * 42, 105, 42, (r + c) % 2);
+        });
+        pen.lines(X + 6, 100, prose(8));
+      },
+    ],
+    blocks: [`p ${joined(prose(8))}`],
+  },
 ];
