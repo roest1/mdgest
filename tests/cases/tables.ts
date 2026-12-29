@@ -2055,6 +2055,33 @@ export const tables: Case[] = [
     ],
   },
   {
+    name: "tables-drawn-as-one-in-two-ways",
+    about:
+      "Rules in a piece for each cell above, lines around each cell below, level at both sides and touching: one table, though no row of it is figures.",
+    pages: [
+      (pen) => {
+        const widths = [100, 170, 130];
+        const rows = [
+          ["Injury", "What is lost", "Outlook"],
+          ["Pressed", "Feeling, for a while", "Good"],
+          ["Stretched", "Feeling and strength", "Good with rest"],
+          ["Torn in part", "Strength at the far end", "Slow"],
+          ["Torn through", "All of it", "Poor"],
+          ["Crushed", "All of it, and the sheath", "Poor"],
+        ];
+        words(pen, { widths, rows });
+        for (const r of [0, 1, 2, 3]) pieces(pen, above(r), widths);
+        for (const r of [3, 4, 5, 6])
+          pen.stroke(X, above(r), X + 399.5, above(r));
+        for (const x of [0, 100, 270, 399.5])
+          pen.stroke(X + x, above(3), X + x, above(6));
+      },
+    ],
+    blocks: [
+      "table Injury | What is lost | Outlook / Pressed | Feeling, for a while | Good / Stretched | Feeling and strength | Good with rest / Torn in part | Strength at the far end | Slow / Torn through | All of it | Poor / Crushed | All of it, and the sheath | Poor",
+    ],
+  },
+  {
     name: "tables-source-under-the-rows",
     about:
       "Where the figures are from is a note under the table, though the lines around it go on past it.",

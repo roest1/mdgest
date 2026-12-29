@@ -22,6 +22,7 @@ export interface Inked {
   text: string;
   box: Box;
   size: number;
+  bold?: boolean;
 }
 
 /** A line drawn on the page, across it or down it: at `at`, from `from` to
@@ -2024,8 +2025,8 @@ function ruled<R extends Inked>(
 function spaced<R extends Inked>(above: Seg<R>, seg: Seg<R>): R[] {
   const [first, ...others] = seg.runs;
   const last = textOf(above).slice(-1);
-  if (UNSPACED.test(last) || UNSPACED.test(first.text.slice(0, 1)))
-    return seg.runs;
+  // Not `test`, which goes on from its last match: the pattern is global.
+  if (`${last}${first.text.slice(0, 1)}`.search(UNSPACED) >= 0) return seg.runs;
   const run = { ...first, text: ` ${first.text}` };
   cutOf.set(run, cutOf.get(first) ?? first);
   return [run, ...others];
@@ -3865,9 +3866,22 @@ function level<R extends Inked>(lay: Lay<R>): Lay<R> {
   };
 }
 
+/** Two tables that meet within this, in points, and end level with each other
+ *  at both sides, are drawn as one. */
+const FLUSH = 1;
+
+/** Whether a table's first row is set as a heading: bold, over rows that are
+ *  not. */
+function headed<R extends Inked>({ rows }: Found<R>): boolean {
+  const bold = (row: R[][][]) =>
+    row.flat(2).length > 0 && row.flat(2).every((run) => run.bold);
+  return bold(rows[0]) && !rows.slice(1).every(bold);
+}
+
 /** Make one of each two of `tables` where the lower goes on from the upper:
  *  in the same columns, with no heading of its own, and between them nothing
- *  or one line, the title of what follows. Returns `rest` without the titles
+ *  or one line, the title of what follows; its rows are of figures, or the
+ *  two are drawn as one. Returns `rest` without the titles
  *  it takes. */
 function continued<R extends Inked>(
   tables: Found<R>[],
@@ -3907,8 +3921,14 @@ function continued<R extends Inked>(
       const heads =
         first.slice(1).every((text) => /^(?:19|20)\d\d\D{0,2}$/.test(text)) ||
         upper.rows.some((row) => row.map(said).join("|") === first.join("|"));
-      if (usual < 0.5 * n || figures(lower.rows[0]) < 0.8 * usual || heads)
-        continue;
+      // Drawn as one: its shading or its lines change there, and no more.
+      const flush = [
+        gap,
+        lower.box.x - upper.box.x,
+        right(lower.box) - right(upper.box),
+      ].every((off) => Math.abs(off) <= FLUSH);
+      const tabular = usual >= 0.5 * n && figures(lower.rows[0]) >= 0.8 * usual;
+      if (heads || !(tabular || (flush && !headed(lower)))) continue;
       const [p, q] = [spans(upper), spans(lower)];
       const same = p.every((own, c) => {
         const other = q[c];
