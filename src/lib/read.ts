@@ -1300,9 +1300,20 @@ function readLines(
   rules: Rules,
   links: { box: Box; target: LinkTarget }[],
 ): { lines: Line[]; tables: ReadTable[] } {
-  const level = findTables(runs, rules, layLines);
+  // On a page set mostly sideways, its tables are looked for that way first:
+  // short figures line up level across them too, a row for each column.
+  const first = ([-1, 1] as const).find(
+    (turn) => 2 * runs.filter((run) => run.turn === turn).length > runs.length,
+  );
+  const mostly = first ? findTurned(runs, rules, first) : [];
+  const theirs = new Set(mostly.flatMap((found) => found.held));
+  const level = findTables(
+    runs.filter((run) => !theirs.has(run)),
+    rules,
+    layLines,
+  );
   // Labels turned to fit a table's narrow columns are not one of their own.
-  const sideways = ([-1, 1] as const)
+  const labels = ([-1, 1] as const)
     .flatMap((turn) => findTurned(level.rest, rules, turn))
     .filter(
       ({ home, table }) =>
@@ -1312,6 +1323,7 @@ function readLines(
             overlapY(box, home(table.box)) > 0,
         ),
     );
+  const sideways = [...mostly, ...labels];
   const held = new Set(sideways.flatMap((found) => found.held));
   const rest = level.rest.filter((run) => !held.has(run));
   const tables = [

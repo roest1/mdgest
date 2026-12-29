@@ -319,18 +319,29 @@ function grid<R extends Inked>(
     ) &&
     new Set(Array.from({ length: cols }, (_, c) => cells.of(at(0, c)))).size >
       2;
+  // A form's boxes are blank but for what is asked for: lines are drawn
+  // around every one, and the first column, or the first row, says it.
+  const asks = (keys: number[]) =>
+    keys.length > 1 &&
+    keys.every((key) => held.get(key)?.some((run) => LETTERS.test(run.text)));
+  const form =
+    [...web.down, ...web.across].every((line) => !line.edge) &&
+    all.size === rows * cols &&
+    (asks(Array.from({ length: rows }, (_, r) => cells.of(at(r, 0)))) ||
+      asks(Array.from({ length: cols }, (_, c) => cells.of(at(0, c)))));
   // One row is a table's only under a heading, which `findTables` looks for.
   if (
-    count < (rows === 1 ? 3 : 4) ||
-    held.size < 3 ||
-    held.size < (headed ? FILLED / 2 : FILLED) * all.size
+    !(form && rows > 1) &&
+    (count < (rows === 1 ? 3 : 4) ||
+      held.size < 3 ||
+      held.size < (headed ? FILLED / 2 : FILLED) * all.size)
   )
     return null;
   // A frame with most of its text in one box is a picture's or a page's.
   const spoken = [...held.values()].filter((list) =>
     list.some((run) => /[\p{L}\p{N}]/u.test(run.text)),
   );
-  if (spoken.length < 3) return null;
+  if (spoken.length < 3 && !(form && rows > 1)) return null;
   const most = Math.max(...[...held.values()].map((list) => list.length));
   if (most > 25 && most > 0.5 * count) return null;
 
@@ -411,6 +422,13 @@ function grid<R extends Inked>(
   table = table
     .map((row) => row.filter((_, c) => wide[c]))
     .filter((row) => row.some((cell) => cell.length));
+  // Its blank columns are to be filled in.
+  if (form && rows > 1)
+    return {
+      box,
+      rows: table,
+      align: xs.slice(1).map((_, c) => aligned(table, c)),
+    };
   return finished(table, box, runs, table.length === 1 ? 1 : 2);
 }
 
@@ -1177,7 +1195,8 @@ function aligned<R extends Inked>(rows: R[][][][], c: number): Align {
 // ---- between rules ----------------------------------------------------------
 
 /** The caption of the next table, which ends the one above it. */
-const CAPTION = /^(table|tab\.|tableau|tabelle|tabla)\s*[\dIVXA-Z]/i;
+const CAPTION =
+  /^(?:(?:table|tab\.|tableau|tabelle|tabla)\s*[\dIVXA-Z]|图?表\s*\d)/i;
 
 /** Whether lines down the page join the ends of two rules that are `box`'s
  *  top and bottom: the sides of a box, whose corners may be round. */
@@ -1302,6 +1321,20 @@ function ruled<R extends Inked>(
       if (several.length === 0 || several.length < 0.5 * rows.length)
         return false;
       if (rows.length === 1 && CAPTION.test(textOf(rows[0][0]))) return false;
+      // Rules under a page's head and over its foot have the page between
+      // them: its paragraphs, and its tables with their captions.
+      // A cell may hold paragraphs too, beside what they are about, and a
+      // table its notes, under its last row.
+      const lowest = several[several.length - 1][0].box.y;
+      const ends = rows.flat().map((seg) => right(seg.box));
+      const wide = [...paragraphs(rows)].filter(
+        ({ box }) => box.w > 0.6 * (z - a) && box.y < lowest,
+      );
+      const alone = wide.filter(({ box }) => ends.every((x) => x >= box.x));
+      const page =
+        rows.some((row, k) => k > 0 && CAPTION.test(textOf(row[0]))) ||
+        (wide.length > 0 && alone.length >= 0.5 * wide.length);
+      if (page) return false;
       const columns = columnsOf(rows);
       const segs = rows.flat();
       const sizes = segs.map((s) => median(s.runs.map((r) => r.size)));
@@ -1578,6 +1611,7 @@ function listed<R extends Inked>(
 // ---- with no lines -----------------------------------------------------------
 
 const NUMBER = /^[^\p{L}]{0,3}\d[\d.,:/%±\s–-]*\S{0,3}$/u;
+const LETTERS = /\p{L}{2}/u;
 /** A formula's next term, which starts at its sign. */
 const TERM = /^[=+×÷]\s*\p{L}/u;
 /** A word that is only the dots leading from a label to its figure. */
@@ -1951,10 +1985,48 @@ function shading(r: Rule, down: Rule[]): boolean {
         (!v.edge || (v.from < r.at - SNAP && v.to > r.at + SNAP)) &&
         v.from <= r.at &&
         v.to >= r.at &&
-        gap(v) > SNAP &&
+        gap(v) > 0.6 * SNAP &&
         gap(v) < CELL_MARGIN,
     );
   return r.edge && beside((v) => r.from - v.at) && beside((v) => v.at - r.to);
+}
+
+/** Whether `v`, one of `all` the lines one way, is the side of shading that
+ *  stops short of a cell's border, by the cell's margin: beside it is a line,
+ *  or the longer side of the shading of the whole cell. No column is as
+ *  narrow, and few rows are. */
+function inset(v: Rule, all: Rule[]): boolean {
+  const long = ({ from, to }: Rule) => to - from;
+  return (
+    v.edge &&
+    all.some((side) => {
+      const gap = Math.abs(side.at - v.at);
+      return (
+        gap > SNAP &&
+        gap < CELL_MARGIN &&
+        side.from <= v.from + SNAP &&
+        side.to >= v.to - SNAP &&
+        (!side.edge || long(side) > long(v) + 0.5)
+      );
+    })
+  );
+}
+
+/** `web` without the edges of its shading, where the lines drawn in it are a
+ *  grid as wide and as high by themselves, with every column: what is shaded
+ *  there is a line of a cell, or the space under one. */
+function lined(web: Rules): Rules {
+  const own = (lines: Rule[]) => lines.filter((line) => !line.edge);
+  const at = (lines: Rule[]) => positions(lines.map((line) => line.at));
+  const [all, drawn] = [at(web.across), at(own(web.across))];
+  const whole =
+    drawn.length > 2 &&
+    drawn[0] <= all[0] + SNAP &&
+    drawn[drawn.length - 1] >= all[all.length - 1] - SNAP;
+  const sides = at(own(web.down)).length;
+  return whole && sides > 2 && sides === at(web.down).length
+    ? { across: own(web.across), down: own(web.down) }
+    : web;
 }
 
 /** What the shading of every other row leaves undrawn: the lines around the
@@ -2125,8 +2197,14 @@ function alike<B extends { xs: number[]; ys: number[] }>(bands: B[]): B[][] {
 
 /** Whether `web` is only the shading of some cells of a table set between
  *  two of `rules`, which run past it above and below: some of `runs` are in
- *  its rows and beside it. */
-function shades(web: Rules, rules: Rule[], runs: Inked[]): boolean {
+ *  its rows and beside it, or in rows of their own under it. That is no
+ *  heading's if it is the `stripes` of a table. */
+function shades(
+  web: Rules,
+  rules: Rule[],
+  runs: Inked[],
+  stripes = false,
+): boolean {
   if (web.down.some((v) => !v.edge)) return false;
   const top = Math.min(...web.down.map((v) => v.from));
   const low = Math.max(...web.down.map((v) => v.to));
@@ -2142,6 +2220,28 @@ function shades(web: Rules, rules: Rule[], runs: Inked[]): boolean {
   const ends = (p: Rule, q: Rule) =>
     Math.abs(p.from - q.from) <= SAME_ENDS &&
     Math.abs(p.to - q.to) <= SAME_ENDS;
+  // Under a heading's shading, the next rules up and down are the table's
+  // own, if there are rows over the lower one and no other shading.
+  const head = over.filter((p) => p.at <= top + SNAP).pop();
+  const last = over.find((q) => q.at > low + SNAP);
+  if (!stripes && head && last && ends(head, last)) {
+    const rows = runs.some(
+      ({ box }) =>
+        midX(box) > from - SAME_ENDS &&
+        midX(box) < to + SAME_ENDS &&
+        midY(box) > low &&
+        midY(box) < last.at,
+    );
+    const more = rules.some(
+      (r) =>
+        r.edge &&
+        r.from < to &&
+        r.to > from &&
+        ((r.at > head.at + SNAP && r.at < top - SNAP) ||
+          (r.at > low + SNAP && r.at < last.at - SNAP)),
+    );
+    if (rows && !more) return true;
+  }
   return over.some(
     (p) =>
       p.at <= top + SNAP &&
@@ -2385,11 +2485,10 @@ export function findTables<R extends Inked>(
     }
     cutFrom.clear();
   };
-  const down = merged(drawn.down);
-  const rules = {
-    across: merged(drawn.across).filter((r) => !shading(r, down)),
-    down,
-  };
+  const sides = merged(drawn.down);
+  const down = sides.filter((v) => !inset(v, sides));
+  const across = merged(drawn.across).filter((r) => !shading(r, sides));
+  const rules = { across: across.filter((r) => !inset(r, across)), down };
   // As they are drawn: made one with a longer line, a frame's side is lost.
   const frames = framesOf(drawn);
   const own = (r: Rule) => !r.edge;
@@ -2425,8 +2524,16 @@ export function findTables<R extends Inked>(
       } else take(table ? [table] : []);
     }
   };
-  const all = webs(rules);
-  const shaded = all.filter((web) => shades(web, rules.across, rest));
+  const all = webs(rules).map(lined);
+  const stripes = (web: Rules) =>
+    between.down.some((added) =>
+      web.down.some(
+        (v) => v.at === added.at && v.from <= added.from && v.to >= added.to,
+      ),
+    );
+  const shaded = all.filter((web) =>
+    shades(web, rules.across, rest, stripes(web)),
+  );
   grids(all.filter((web) => !shaded.includes(web)));
   for (const set of framed(rest, lay, frames)) take(ruled(lines, set, lay));
   grids(shaded);

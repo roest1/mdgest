@@ -111,6 +111,9 @@ const OTHER = Array.from({ length: 8 }, (_, i) =>
     : "Any gauge is checked yearly, and",
 );
 
+/** The same as wide as a page. */
+const WIDE = ARTICLE.slice(0, 6).map((line, i) => `${line} ${OTHER[i]}`);
+
 const PAIRS = [
   ["Jagger", "23.0", "Karl", "32.3"],
   ["Trego", "13.5", "Jagger", "22.7"],
@@ -1075,6 +1078,68 @@ export const tables: Case[] = [
       `p ${joined(ARTICLE)}`,
       `p ${joined(OTHER)}`,
       `p ${ARTICLE.map((_, i) => i + 31).join(" ")}`,
+    ],
+  },
+  {
+    name: "tables-shaded-inside-the-borders",
+    about:
+      "Shading that stops short of each cell's borders, a piece for each line of it, adds no column and no row.",
+    pages: [
+      (pen) => {
+        const rows = PARTS.map((row, r) => (r === 2 ? ["", "", ""] : row));
+        widths.forEach((w, c) => {
+          const x = X + [0, 120, 200][c];
+          PARTS.forEach((_, r) => {
+            pen.fill(x + 5, above(r), w - 10, ROW / 2, 0.9);
+            pen.fill(x + 5, above(r) + ROW / 2, w - 10, ROW / 2, 0.85);
+          });
+        });
+        grid(pen, { widths, rows });
+        PARTS[2].forEach((text, c) =>
+          pen.text(X + [4, 124, 204][c], TOP + 2 * ROW, text),
+        );
+      },
+    ],
+    blocks: [table(PARTS)],
+  },
+  {
+    name: "tables-a-form-to-fill-in",
+    about:
+      "A small grid whose second column is blank, to be filled in, is a table: every box of it is drawn.",
+    pages: [
+      (pen) => {
+        grid(pen, {
+          widths: [80, 80],
+          rows: [
+            ["Score", ""],
+            ["Marked by", ""],
+          ],
+        });
+        pen.lines(X, TOP + 80, prose(3));
+      },
+    ],
+    blocks: ["table Score |  / Marked by | ", `p ${joined(prose(3))}`],
+  },
+  {
+    name: "tables-in-a-page-between-rules",
+    about:
+      "Rules under a page's head and over its foot have the page between them: its paragraphs are read, and the table among them.",
+    pages: [
+      (pen) => {
+        for (const y of [TOP - 20, TOP + 270])
+          pen.stroke(X - 20, y, X + 420, y);
+        pen.lines(X, TOP, WIDE);
+        words(pen, {
+          y: TOP + 90,
+          widths: FLOW_WIDTHS,
+          rows: [["Site", "Flow", "Volume"], ...FLOWS, ...FLOWS],
+          right: [1, 2],
+        });
+      },
+    ],
+    blocks: [
+      `p ${joined(WIDE)}`,
+      table([["Site", "Flow", "Volume"], ...FLOWS, ...FLOWS]),
     ],
   },
   {
