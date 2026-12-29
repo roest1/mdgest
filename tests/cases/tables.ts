@@ -75,6 +75,30 @@ const MEASURES = [
   ["Pump gauge E", "5 days 6 hours", "3 hours"],
 ];
 
+/** Where each listing starts, and its lines. */
+const LISTINGS: [number, string[]][] = [
+  [TOP, ["cd pumps/build", "make", "cd ./gauges", "bash compile.sh"]],
+  [TOP + 90, ["pump check --all"]],
+];
+
+const YEARS = ["2021", "2022", "2023"];
+/** Labels, and a figure for each of the years. */
+const STATEMENT = [
+  ["Cash", "974", "1,574", "1,755"],
+  ["Stock on hand", "690", "739", "992"],
+  ["Owed to us", "828", "946", "444"],
+  ["Buildings", "3,410", "3,597", "3,610"],
+  ["Machines", "184", "187", "195"],
+  ["Tools", "24", "36", "40"],
+  ["Total", "6,110", "7,079", "8,036"],
+  ["Sales", "5,356", "5,827", "7,827"],
+  ["Wages", "905", "1,170", "1,650"],
+  ["Profit", "4,451", "4,657", "6,177"],
+  ["Growth", "9.6%", "3.1%", "12.6%"],
+  ["Margin", "35.5%", "35.7%", "34.7%"],
+  ["Turnover", "0.59", "0.55", "0.56"],
+];
+
 /** Lines of prose that break anywhere, as a narrow column's do. */
 const ARTICLE = Array.from({ length: 8 }, (_, i) =>
   i % 2
@@ -918,6 +942,57 @@ export const tables: Case[] = [
     ],
   },
   {
+    name: "tables-two-between-the-same-rules",
+    about:
+      "Two tables between the same rules, each with its title and the years over again, are read apart, and so is one set under another.",
+    pages: [
+      (pen) => {
+        const left = [["Balance", ...YEARS], ...STATEMENT.slice(0, 7)];
+        const right = [
+          ["Income", ...YEARS],
+          ...STATEMENT.slice(7, 10),
+          ["Ratios", ...YEARS],
+          ...STATEMENT.slice(10),
+        ];
+        const cols = [90, 45, 45, 45];
+        const numbers = [1, 2, 3];
+        words(pen, { widths: cols, rows: left, right: numbers });
+        words(pen, { x: X + 235, widths: cols, rows: right, right: numbers });
+        for (const r of [0, 1, 8]) pen.stroke(X, above(r), X + 460, above(r));
+      },
+    ],
+    blocks: [
+      table([["Balance", ...YEARS], ...STATEMENT.slice(0, 7)]),
+      table([["Income", ...YEARS], ...STATEMENT.slice(7, 10)]),
+      table([["Ratios", ...YEARS], ...STATEMENT.slice(10)]),
+    ],
+  },
+  {
+    name: "tables-wrapped-beside-itself",
+    about:
+      "One table wrapped into two halves, with the same headings over both, stays one.",
+    pages: [
+      (pen) => {
+        const heads = ["Part", ...YEARS];
+        const rows = STATEMENT.slice(0, 5).map((row, i) => [
+          ...row,
+          ...STATEMENT[i + 5],
+        ]);
+        words(pen, {
+          widths: [90, 45, 45, 45, 90, 45, 45, 45],
+          rows: [[...heads, ...heads], ...rows],
+        });
+        for (const r of [0, 1, 6]) pen.stroke(X, above(r), X + 450, above(r));
+      },
+    ],
+    blocks: [
+      table([
+        ["Part", ...YEARS, "Part", ...YEARS],
+        ...STATEMENT.slice(0, 5).map((row, i) => [...row, ...STATEMENT[i + 5]]),
+      ]),
+    ],
+  },
+  {
     name: "tables-label-beside-its-group",
     about:
       "A label set beside the middle of a group of rows is the label of each, whether it is level with one or between two.",
@@ -1000,6 +1075,58 @@ export const tables: Case[] = [
       `p ${joined(ARTICLE)}`,
       `p ${joined(OTHER)}`,
       `p ${ARTICLE.map((_, i) => i + 31).join(" ")}`,
+    ],
+  },
+  {
+    name: "tables-not-a-listing",
+    about:
+      "Code with its lines numbered, in boxes, is no table: its words are in type of a fixed width.",
+    pages: [
+      (pen) => {
+        for (const [y, code] of LISTINGS) {
+          const h = code.length * LEADING + 4;
+          box(pen, X, y - 12, 400, h);
+          code.forEach((words, i) => {
+            const at = y + i * LEADING;
+            pen.text(X + 6, at, `${i + 1}`);
+            // A run a word, as a typesetter that colors them sets it.
+            let x = X + 24;
+            for (const word of words.split(" ")) {
+              pen.text(x, at, word, { face: "mono" });
+              x += widthOf(`${word} `, undefined, "mono");
+            }
+          });
+        }
+      },
+    ],
+    blocks: [
+      "p 1 2 3 4",
+      "p 1",
+      "p cd pumps/build make cd ./gauges bash compile.sh",
+      "p pump check --all",
+    ],
+  },
+  {
+    name: "tables-numbered-in-fixed-type",
+    about:
+      "A parts list in type of a fixed width, its rows numbered, is a table: figures stand apart beside the numbers.",
+    pages: [
+      (pen) => {
+        const rows = PARTS.slice(1).map((row, i) => [
+          `${i + 1}`,
+          row[1],
+          row[2],
+          row[0],
+        ]);
+        grid(pen, {
+          widths: [50, 70, 70, 120],
+          rows: [["Item", "Stock", "Price", "Part"], ...rows],
+          style: () => ({ face: "mono" }),
+        });
+      },
+    ],
+    blocks: [
+      "table Item | Stock | Price | Part / 1 | 12 | 4.50 | Gasket / 2 | 8 | 19.25 | Bearing / 3 | 140 | 102.00 | Coupling",
     ],
   },
   {

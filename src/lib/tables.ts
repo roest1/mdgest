@@ -2159,6 +2159,194 @@ function shades(web: Rules, rules: Rule[], runs: Inked[]): boolean {
   );
 }
 
+// ---- listings ---------------------------------------------------------------
+
+/** Characters are as wide as each other when their widths differ by less: in
+ *  type that is not fixed in width, words differ by a tenth and more. */
+const SAME_WIDTH = 0.01;
+
+/** The runs of the page's code listings: line numbers that count up down one
+ *  edge, and beside them words in type of a fixed width. They line up, in a
+ *  box with lines around it, as a table's cells do. A ranking counts up too,
+ *  and so its words are what tell: figures are of one width in any type, and
+ *  so are Han characters, and neither is looked at. */
+function listings<R extends Inked>(runs: R[]): Set<R> {
+  const out = new Set<R>();
+  const advance = ({ box, text }: R) => box.w / text.length;
+  const numbered = runs.filter((run) => /^\d{1,4}$/.test(run.text));
+  // Every listing on the page has its numbers on one edge, and a short one
+  // has too few words to tell by.
+  const edges: R[][] = [];
+  for (const run of numbered.sort((p, q) => p.box.y - q.box.y)) {
+    const edge = edges.find(
+      ([{ box, size }]) =>
+        Math.abs(size - run.size) < 0.1 * size &&
+        Math.abs(right(box) - right(run.box)) <= 0.1 * size,
+    );
+    if (edge) edge.push(run);
+    else edges.push([run]);
+  }
+  for (const numbers of edges) {
+    const { size } = numbers[0];
+    const slack = 0.2 * size;
+    const beside = numbers.map(({ box }) =>
+      runs
+        .filter(
+          (run) =>
+            run.box.x > right(box) &&
+            midY(run.box) > box.y - slack &&
+            midY(run.box) < bottom(box) + slack,
+        )
+        .sort((p, q) => p.box.x - q.box.x),
+    );
+    const lines = beside.filter((line) => line.length);
+    // A table set in such type has figures in its columns, well apart.
+    const figures = lines.filter(
+      ([run, next]) =>
+        NUMBER.test(run.text) &&
+        !(next && next.box.x - right(run.box) < 1.5 * size),
+    );
+    if (figures.length >= 0.5 * lines.length) continue;
+    // What is further off may be the page's next column.
+    const words = lines.flatMap((line) => {
+      const end = line.findIndex(
+        (run, k) => k > 0 && run.box.x - right(line[k - 1].box) > 4 * size,
+      );
+      return (end < 0 ? line : line.slice(0, end)).filter((run) =>
+        /[a-z]{2}/i.test(run.text),
+      );
+    });
+    const width = median(words.map(advance));
+    const fixed = (run: R) =>
+      Math.abs(advance(run) - width) <= SAME_WIDTH * width;
+    const same = words.filter(fixed);
+    // Dates and codes of one form are as wide as each other in any type.
+    if (new Set(same.map((run) => run.text.length)).size < 2) continue;
+    if (same.length < 0.8 * words.length) continue;
+    const far = Math.max(
+      ...lines
+        .flat()
+        .filter(fixed)
+        .map(({ box }) => right(box)),
+    );
+    let open: R[] = [];
+    const close = () => {
+      // One that is not a first line's is a figure in a table.
+      if (open.length < 2 && open[0].text !== "1") return;
+      const top = open[0].box.y - slack;
+      const low = bottom(open[open.length - 1].box) + slack;
+      for (const run of runs)
+        if (
+          midX(run.box) > open[0].box.x &&
+          midX(run.box) <= far &&
+          midY(run.box) > top &&
+          midY(run.box) < low
+        )
+          out.add(run);
+      for (const run of open) out.add(run);
+    };
+    for (const run of numbers) {
+      const last = open[open.length - 1];
+      const next =
+        last &&
+        Number(run.text) === Number(last.text) + 1 &&
+        run.box.y - last.box.y < 4 * size;
+      if (last && !next) {
+        close();
+        open = [];
+      }
+      open.push(run);
+    }
+    close();
+  }
+  return out;
+}
+
+// ---- side by side -------------------------------------------------------------
+
+/** What a cell says. */
+const said = <R extends Inked>(cell: R[][]) =>
+  cell
+    .flat()
+    .map((run) => run.text)
+    .join(" ")
+    .trim();
+
+/** Of a table's first rows, how many may be above its heading: a title. */
+const TITLES = 3;
+
+/** `table` as the tables it is, where a report sets several side by side
+ *  between the same rules: the figures' headings, a year each, start over
+ *  past a second column of labels, and the two are titled apart. The same
+ *  title over both is one table's, wrapped to fit the page. Those set one
+ *  under another in either half are parted too, where the headings are said
+ *  again. `left` is what is over them all, and in none. */
+function abreast<R extends Inked>(
+  table: Found<R>,
+): { tables: Found<R>[]; left: R[] } {
+  const whole = { tables: [table], left: [] };
+  const { rows } = table;
+  const n = rows[0].length;
+  const words = rows.map((row) => row.map(said));
+  const labels = (c: number, from: number) => {
+    const own = words.slice(from).flatMap((row) => (row[c] ? [row[c]] : []));
+    const figures = own.filter((text) => NUMBER.test(text));
+    return own.length >= 3 && figures.length <= 0.3 * own.length;
+  };
+  for (let r = 0; r <= Math.min(TITLES, rows.length - 4); r++)
+    for (let cut = 3; cut <= n - 3; cut++) {
+      const over = words[r].slice(1, cut);
+      const again = words[r].slice(cut + 1);
+      const same = again.filter((text, c) => text && text === over[c]);
+      if (
+        over.some((text) => !text) ||
+        new Set(over).size < over.length ||
+        same.length < 2 ||
+        same.length < again.filter(Boolean).length ||
+        words.slice(0, r + 1).every((row) => row[0] === row[cut]) ||
+        !labels(0, r + 1) ||
+        !labels(cut, r + 1)
+      )
+        continue;
+      const halves = [
+        [0, cut],
+        [cut, n],
+      ];
+      // A title over both is neither one's.
+      const both = (row: R[][][]) =>
+        row
+          .slice(0, cut)
+          .some((cell) => cell.length && row.indexOf(cell, cut) > 0);
+      const first = rows.slice(0, r).filter(both).length;
+      const tables = halves.flatMap(([a, z]) => {
+        const heading = words[r].slice(a + 1, z);
+        const starts = [first];
+        for (let i = r + 3; i < rows.length - 1; i++) {
+          const row = words[i].slice(a, z);
+          if (row.slice(1).some((text, c) => text !== heading[c])) continue;
+          // The title is beside the headings, or on the row above them.
+          const above = words[i - 1].slice(a, z);
+          const titled = !row[0] && above[0] && !above.slice(1).some(Boolean);
+          starts.push(titled ? i - 1 : i);
+        }
+        return starts.flatMap((from, i) => {
+          const own = rows
+            .slice(from, starts[i + 1])
+            .map((row) => row.slice(a, z))
+            .filter((row) => row.some((cell) => cell.length));
+          const runs = own.flat(3);
+          return runs.length
+            ? [{ rows: own, box: boxOf(runs), align: table.align.slice(a, z) }]
+            : [];
+        });
+      });
+      const held = new Set(tables.flatMap((own) => own.rows.flat(3)));
+      const left = [...new Set(rows.flat(3))].filter((run) => !held.has(run));
+      return { tables, left };
+    }
+  return whole;
+}
+
 // ---- a page -----------------------------------------------------------------
 
 /** Every table on a page, and the runs that are in none. */
@@ -2172,7 +2360,9 @@ export function findTables<R extends Inked>(
   const turned = runs.filter(
     ({ text, box }) => text.length > 3 && box.h > 2 * box.w,
   );
-  let rest = turned.length ? runs.filter((r) => !turned.includes(r)) : runs;
+  const code = listings(runs);
+  const aside = new Set([...turned, ...code]);
+  let rest = aside.size ? runs.filter((run) => !aside.has(run)) : runs;
   /** A piece of a run cut between two cells, and the run. */
   const cutFrom = new Map<R, R>();
   const take = (found: Found<R>[]) => {
@@ -2242,5 +2432,9 @@ export function findTables<R extends Inked>(
   grids(shaded);
   for (const set of framed(rest, lay, frames)) take(unruled(set, lay));
   for (const table of tables) head(table);
-  return { tables, rest: [...rest, ...turned] };
+  const parts = tables.map(abreast);
+  return {
+    tables: parts.flatMap((part) => part.tables),
+    rest: [...rest, ...parts.flatMap((part) => part.left), ...aside],
+  };
 }

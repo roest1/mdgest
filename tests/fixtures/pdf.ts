@@ -29,13 +29,14 @@ export const PAGE_W = 612;
 export const PAGE_H = 792;
 
 export type Face =
-  "regular" | "bold" | "italic" | "boldItalic" | "symbol" | "dingbats";
+  "regular" | "bold" | "italic" | "boldItalic" | "mono" | "symbol" | "dingbats";
 
 const FONTS: Record<Face, StandardFonts> = {
   regular: StandardFonts.Helvetica,
   bold: StandardFonts.HelveticaBold,
   italic: StandardFonts.HelveticaOblique,
   boldItalic: StandardFonts.HelveticaBoldOblique,
+  mono: StandardFonts.Courier,
   symbol: StandardFonts.Symbol,
   dingbats: StandardFonts.ZapfDingbats,
 };
