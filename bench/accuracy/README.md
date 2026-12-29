@@ -186,6 +186,16 @@ and the score is the one number each scorer gives:
   leaderboard lists. The leaderboard's Overall needs CDM, a formula
   measure that renders LaTeX and is left off until mdgest writes formulas.
 
+  Its answers for tables are HTML with merged cells, which Markdown cannot
+  express, so mdgest writes a merged cell's text in every row and column it
+  spans. The answers themselves, written that way, score a TEDS of 92.9%
+  (measured 2026-12-29 on the 322 tables of the pages with a text layer):
+  read `table.TEDS.all` against that, not 100%. Beside it,
+  `table.TEDS_merged_cells_written_out.all` is the same TEDS against the
+  answers with their merged cells written out, where 100% can be reached
+  ([`padded.py`](omnidocbench/padded.py)). It is ours and not the
+  benchmark's, and lines from before it was added do not have it.
+
   **Never set these beside the leaderboard.** It scores all 1,651 pages of
   v1.6 from images. This is the 981 of them that exist as PDFs, the easier
   ones, so it runs high, and every line says so in its `label`.

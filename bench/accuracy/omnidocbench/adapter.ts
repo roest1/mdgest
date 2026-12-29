@@ -17,11 +17,15 @@
  *  `result/`. It is given the ground truth of the pages asked for and a
  *  config that is its own `end2end.yaml` without CDM, the formula measure
  *  that needs a TeX installation; formulas are still scored by edit
- *  distance. */
+ *  distance.
+ *
+ *  Beside its measures stands one that is not its own, `PADDED`: see
+ *  `padded.py`. */
 
 import { existsSync } from "node:fs";
 import { copyFile, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { basename, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import type { Input, Scored } from "../adapter.ts";
 import { workDir } from "../cache.ts";
 import type { Benchmark } from "../manifest.ts";
@@ -30,6 +34,11 @@ import { stretches, type Quote } from "../split.ts";
 import { stem } from "../job.ts";
 
 const PROJECT = "omnidocbench";
+
+/** TEDS against the ground truth with its merged cells written out, as
+ *  Markdown has to. Set beside the official `table.TEDS.all`, never in its
+ *  place. */
+const PADDED = "table.TEDS_merged_cells_written_out.all";
 
 /** A page of the ground truth; only what is read here. */
 interface Page {
@@ -155,7 +164,20 @@ export async function score(
       "utf8",
     ),
   ) as Record<string, { all?: Record<string, unknown> }>;
-  return { inputs: files.length, measures: measures(result), scorer };
+  const found = measures(result);
+  // Pages with no table at all have no tables' result to score again.
+  const tables = join(work, "result", "pred_quick_match_table_result.json");
+  if (existsSync(tables)) {
+    const said = await pythonBeside(PROJECT, [
+      fileURLToPath(new URL("padded.py", import.meta.url)),
+      tables,
+    ]);
+    // The last line: a package may say something of its own before it.
+    found[PADDED] = (
+      JSON.parse(said.trim().split("\n").at(-1)!) as { TEDS: number }
+    ).TEDS;
+  }
+  return { inputs: files.length, measures: found, scorer };
 }
 
 /** Every number under each element's `all`, named by the way to it. */
