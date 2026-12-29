@@ -159,6 +159,32 @@ test("a heading keeps a # it ends with, which markdown would close it with", () 
   expect(md.text).toBe("# Pump No. \\#\n");
 });
 
+test("a heading's number keeps its dot as printed, and what else follows a number is escaped", () => {
+  const printed = ["1. Pumps", "2) Seals", "3<b> Valves", "4*5*6 Fittings"];
+  const md = emit(
+    {
+      ...doc,
+      pages: [
+        page(
+          1,
+          printed.map((t, i) => ({
+            ...block(`p1b${i}`, t),
+            role: "heading" as const,
+            level: 2,
+          })),
+        ),
+      ],
+    },
+    "doc.assets/",
+  );
+  expect(md.text.split("\n").filter(Boolean)).toEqual([
+    "## 1. Pumps",
+    "## 2) Seals",
+    "## 3\\<b> Valves",
+    "## 4\\*5\\*6 Fittings",
+  ]);
+});
+
 test("a number opening a paragraph is escaped only where it would open a list, and reads back as printed", () => {
   const printed = [
     "2024.",
