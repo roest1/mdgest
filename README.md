@@ -31,7 +31,7 @@ app — no CDN, no fonts or workers fetched from anywhere else.
 | pdf      | `pdfjs-dist` 6 - drawing pages and reading them; its worker, cmaps and fonts same-origin |
 | markdown | `micromark` + GFM, a page at a time in workers; `hast-util-to-jsx-runtime` draws it      |
 | fonts    | Literata (serif), Geist Sans (ui), JetBrains Mono (code) - self-hosted via `@fontsource` |
-| archives | `fflate` - unzip on the way in, zip on the way out                                       |
+| archives | `fflate` - unzip on the way in                                                           |
 | storage  | the browser's origin private file system (OPFS) — the workspace never leaves it          |
 
 ## Browser floor
@@ -44,7 +44,8 @@ phone is a touch-only device whose screen's short side is under 600 CSS px
 
 | Requirement                             | Chrome / Edge | Firefox | Safari |
 | --------------------------------------- | ------------- | ------- | ------ |
-| `pdfjs-dist` 6, legacy build (its FAQ)  | **125**       | **ESR** | **18** |
+| `Map.getOrInsertComputed`, in pdf.js    | 145           | 144     | 26.2   |
+| `Math.sumPrecise`, in pdf.js            | 147           | 137     | 26.2   |
 | OPFS with sync access handle            | 102           | 111     | 15.2   |
 | `move()` replacing a file already there | 102           | 111     | 17.0   |
 | module worker (`type: "module"`)        | 80            | 114     | 15     |
@@ -52,10 +53,18 @@ phone is a touch-only device whose screen's short side is under 600 CSS px
 | `Intl.Segmenter`                        | 87            | 125     | 14.1   |
 | regex lookbehind                        | 62            | 78      | 16.4   |
 
-The floor is the bold row: what pdf.js's own FAQ lists for its legacy build,
-which is the build the app uses. Everything below it in the table is under
-that floor, so the rest is a record of what else the app leans on, not of what
-sets the floor. (`getDirectory` alone is Chrome 86; the handle is not.)
+The floor is the highest version in each column: Chrome and Edge 147, Firefox
+144, Safari 26.2. pdf.js sets it. The app imports pdf.js's default build, which
+polyfills neither method and which
+[its FAQ](https://github.com/mozilla/pdf.js/wiki/Frequently-Asked-Questions#faq-support)
+supports only in the latest Firefox and Chrome. Without the first row's no page
+is drawn at all; without the second row's, text in an embedded font comes out
+in another font. Both rows are pdf.js 6.5.438 against MDN's compatibility data,
+looked up on 2026-12-30, and a pdf.js upgrade can raise them. The tests run in
+Chromium alone.
+
+The other rows are a record of what else the app leans on. (`getDirectory`
+alone is Chrome 86; the handle is not.)
 
 `OffscreenCanvas` adds no row: figures are drawn on the main thread, into an
 ordinary canvas. `FileSystemFileHandle.move()` is what every text file is

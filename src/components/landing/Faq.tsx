@@ -13,8 +13,7 @@ function Link({ path, children }: { path?: string; children: string }) {
   );
 }
 
-/** Inline code, styled the way backticks render in the README this text is
- *  lifted from. */
+/** Inline code, styled the way GitHub renders backticks. */
 function Code({ children }: { children: string }) {
   return (
     <code className="rounded bg-raised px-1 py-0.5 font-mono text-[0.85em] text-ink">
@@ -23,8 +22,8 @@ function Code({ children }: { children: string }) {
   );
 }
 
-/** The questions someone checks the claims with. Answers are lifted from
- *  the README, so they stay as honest as the docs are.
+/** The questions someone checks the claims with, so an answer says what the
+ *  app does today, and names what is not built as not built.
  *  Every answer is shown, none folded: seven short answers are less to read
  *  than seven clicks. */
 const QA = [
@@ -32,15 +31,17 @@ const QA = [
     q: "Where do my files go?",
     a: `Into your browser's own storage, on your machine. mdgest is a static
       page with no server behind it; the reading and the writing both happen
-      in a worker in the tab. Nothing is uploaded, because there is nowhere
+      in the tab. Nothing is uploaded, because there is nowhere
       to upload it to.`,
   },
   {
     q: "Does it work offline?",
     a: (
       <>
-        Yes, once the page has loaded — no model is called and no file is
-        fetched. For a copy that's offline from the very first load, clone{" "}
+        Mostly. No model is called and nothing of yours is sent, but the page
+        fetches parts of itself the first time they are needed: the editor, the
+        PDF reader, and a font or character map when a document asks for one.
+        For a copy that's offline from the very first load, clone{" "}
         <Link path="#development">the repo</Link> and run it locally.
       </>
     ),
@@ -49,11 +50,12 @@ const QA = [
     q: "How do I save my progress?",
     a: (
       <>
-        Browser storage is evictable and there is no account to restore from, so
-        exporting is what saving means. An export is a workspace as a folder:{" "}
-        <Code>mdgest.json</Code> with every decision, <Code>sources/</Code> as
-        you gave them, <Code>markdown/</Code> as it came out. Hand it back later
-        and you carry on where you left off.
+        Every edit is kept in your browser as you make it, and is there when you
+        come back. That is the only copy: browser storage is evictable, there is
+        no account to restore from, and export is not built yet. An export will
+        be a workspace as a folder: <Code>mdgest.json</Code> with every
+        decision, <Code>sources/</Code> as you gave them, <Code>markdown/</Code>{" "}
+        as it came out.
       </>
     ),
   },
@@ -70,10 +72,10 @@ const QA = [
   },
   {
     q: "Which browsers?",
-    a: `Chrome and Edge 102 or later, Firefox 114 or later, Safari 15.4 or
-      later. The floor is set by the origin-private file system (OPFS),
-      module workers and Web Locks, which are what let the engine stay synchronous,
-      off the thread that paints, and safe with two tabs open.`,
+    // The README's "Browser floor" is where these are worked out.
+    a: `Chrome and Edge 147 or later, Firefox 144 or later, Safari 26.2 or
+      later, on a computer or a tablet. The floor is set by pdf.js, which
+      reads and draws your PDFs and is written for the latest browsers.`,
   },
   {
     q: "Is it free?",

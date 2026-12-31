@@ -2,9 +2,10 @@
  *
  * There is no server, so this is the only boundary the app has -- and it is
  * not one that could have been designed away. OPFS's synchronous handle is not
- * exposed on the main thread, and reading a two-hundred page document on it
- * would freeze the tab regardless. So the engine lives in a worker and this
- * file is the contract.
+ * exposed on the main thread, and unzipping a large drop on it would freeze
+ * the tab regardless. So the engine lives in a worker and this file is the
+ * contract. Reading a PDF is not the engine's: `read.ts` runs on the page,
+ * where pdf.js has the document open, and the engine keeps what comes out.
  *
  * Declared as a map of method -> {params, result} rather than as an interface
  * of functions, because both sides need the *types* separately: the client
@@ -32,8 +33,9 @@ export type Status =
   | "unchanged"
   /** Not in the manifest; will be added. */
   | "new"
-  /** In the manifest, different bytes underneath. The edits still resolve,
-   *  to different blocks -- the mark is what tells a person that. */
+  /** In the manifest, different bytes underneath. A commit starts the
+   *  document over: its edits and done mark were made on the old bytes'
+   *  blocks, and are dropped with them. */
   | "revised"
   /** In the manifest, no file. The decisions are kept and wait for it. */
   | "missing"

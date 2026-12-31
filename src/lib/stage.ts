@@ -9,7 +9,7 @@
  * one write that happens outside that rule is `seed` recording hashes of
  * documents already in OPFS, which changes nothing anybody dropped. What
  * this file calls a commit is the landing's "Create new workspace" or
- * "Continue workspace" button; the README says "open".
+ * "Continue workspace" button.
  *
  * One workspace at a time. The slot holds either an upload with a manifest
  * or the workspace already in OPFS from an earlier visit, seeded on the first
@@ -154,10 +154,8 @@ const WORKSPACE_LOCK = `mdgest-workspace:${WORKSPACE_ID}`;
 /** Run `fn` holding the workspace against every other tab of this origin.
  *
  * `exclusive` orders this worker's calls, but a second tab has a worker, and
- * a stage, of its own. Web Locks are the one lock tabs share. They are what
- * sets Safari's floor at 15.4, past the 15.2 the synchronous handle asks for
- * -- see the README, under "Browser floor". Not reentrant: nothing called
- * inside `fn` may take it. */
+ * a stage, of its own. Web Locks are the one lock tabs share. Not
+ * reentrant: nothing called inside `fn` may take it. */
 function locked<T>(fn: () => Promise<T>): Promise<T> {
   return navigator.locks.request(WORKSPACE_LOCK, fn);
 }
@@ -915,8 +913,8 @@ export function commit(): Promise<{ docs: string[] }> {
     if (named) pending.name = final.name = named;
     // Whatever else an entry carries -- the decisions an export packed into
     // it -- travels through as it arrived, as `parseManifest` promises.
-    // Nothing here reads it yet: the editor, when it lands, is what takes
-    // decisions out of an entry and into the document's own files.
+    // Nothing takes the decisions out of an entry and into the document's own
+    // files yet (`exchange.ts`), so an uploaded workspace opens without them.
     //
     // Except for a revised source, whose decisions were made on bytes that
     // are about to be replaced: they go out of both manifests, and the

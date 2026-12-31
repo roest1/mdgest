@@ -83,8 +83,8 @@ export interface Edits {
    *  leaves the markdown; its parent writes both. Always to a block that
    *  is not itself a child: a join onto a joined group joins its head. */
   joins: Record<string, string>;
-  /** Block id to the word positions it is divided at (`divide.ts`): each
-   *  starts a piece. Absent when nothing is divided. */
+  /** Block id to the word positions it is divided at: each starts a
+   *  piece. Absent when nothing is divided. */
   cuts?: Record<string, number[]>;
   /** Text a person wrote in, in the order it was added. Absent when there
    *  is none. */
@@ -570,10 +570,10 @@ function step(edits: Edits, next: Required<Step>): Edits {
  *  page `page` when null -- as one step.
  *
  * Put before insert `before` in the list, rather than last, when given:
- * text sharing an anchor is written in list order (`emit.ts`), so the
- * order of the list is the order a person wrote the text in, and text
- * written above inserted text that was already there has to be put
- * before it here or it would come back below it. */
+ * the order of the list is the order text sharing an anchor belongs in, so
+ * text written above inserted text that was already there has to be put
+ * before it here or it would come back below it. `emit` does not write
+ * inserted text yet. */
 export function addInsert(
   edits: Edits,
   page: number,

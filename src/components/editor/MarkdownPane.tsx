@@ -817,11 +817,11 @@ export function MarkdownPane({ docId }: { docId: string }) {
   return (
     <Pane
       left={
-        // TODO: the editor's store, once ported: edit opens the markdown as
-        // a draft, and a document marked done disables it.
+        // TODO: a press does nothing until the markdown can be edited as
+        // text: it will open a draft, and a document marked done disable it.
         <button
           type="button"
-          title="Edit the markdown as text; it becomes edits when you apply"
+          title="Not built yet: editing the markdown as text"
           className={barButton()}
         >
           <SquarePen className="h-4 w-4" />

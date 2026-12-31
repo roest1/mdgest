@@ -430,8 +430,8 @@ export function Staging({
                 </span>
                 . {revised.length === 1 ? "It starts" : "They start"} over: read
                 again from the new {revised.length === 1 ? "file" : "files"},
-                with every edit and done mark on the old one dropped. Export
-                first to keep them.
+                with every edit and done mark on the old one dropped. There is
+                no export yet to keep them with.
               </p>
               <p className="text-amber-200/90">Continue?</p>
               <div className="flex gap-3 font-mono text-[11px]">

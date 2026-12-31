@@ -35,9 +35,8 @@ function rebuild(failure: Failure): Error {
 
 function start(): Promise<void> {
   if (ready) return ready;
-  // `type: "module"` is what lets the worker use `import`, and it is what sets
-  // Firefox's floor: module workers are in Firefox 114. The rest of the floor
-  // is in the README, under "Browser floor".
+  // `type: "module"` is what lets the worker use `import`. Which browsers have
+  // it is in the README, under "Browser floor".
   const started = new Worker(new URL("./engine.worker.ts", import.meta.url), {
     type: "module",
   });

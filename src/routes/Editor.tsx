@@ -376,10 +376,10 @@ export default function Editor() {
           ) : (
             <span
               className="absolute top-1/2 left-full ml-2 hidden -translate-y-1/2 items-center gap-1 text-xs leading-none whitespace-nowrap text-faint xl:flex"
-              title="Every edit is written to this browser as it is made. Export is the copy you keep."
+              title="Every edit is written to this browser as it is made, and nowhere else: clearing its data loses them."
             >
               <CircleCheck className="h-3.5 w-3.5" aria-hidden />
-              Autosaved in this browser · export to keep it
+              Autosaved in this browser only
             </span>
           )}
         </div>
@@ -388,10 +388,10 @@ export default function Editor() {
           {/* The whole workspace's, not the open document's: so it sits
               up here, with the workspace's name, rather than on a tab's
               toolbar. */}
-          {/* (TODO): ExportMenu.tsx */}
+          {/* TODO: the menu this opens, once export is built. */}
           <button
             type="button"
-            title="Export: the one save that survives clearing this browser"
+            title="Not built yet: export, the one save that will survive clearing this browser"
             aria-haspopup="menu"
             onClick={() => alert("Export coming soon")}
             className={barButton()}
