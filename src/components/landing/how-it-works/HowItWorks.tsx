@@ -7,9 +7,9 @@ import {
   ReviewIllustration,
 } from "./Illustrations";
 
-/** Three things a person does, in order. Not the engine's three stages --
- *  those are the README's framing, and someone on this page is asking "what
- *  do I do" before "how does it work". The engine gets the lede. */
+/** Three things a person does, in order, and not how the engine works:
+ *  someone on this page is asking "what do I do" before "how does it
+ *  work". */
 const STEPS = [
   {
     name: "Drop your PDFs",
@@ -18,13 +18,14 @@ const STEPS = [
   },
   {
     name: "Review page by page",
-    body: `Every block is numbered on the page and in the markdown. Drag to
-      reorder, click to edit.`,
+    body: `Every block is numbered on the page and in the markdown. Click
+      one to hide it, delete it or change how it is written.`,
     art: ReviewIllustration,
   },
   {
     name: "Export Markdown",
-    body: `Saved to your machine: a workspace to resume from later or just the Markdown.`,
+    body: `Not built yet. It will save to your machine: a workspace to resume
+      from later, or just the Markdown.`,
     art: ExportIllustration,
   },
 ] as const;
@@ -34,7 +35,7 @@ export function HowItWorks() {
     <Section
       id="how"
       title="How it works"
-      lede="No account and no uploads: your PDFs stay in this browser until you export them."
+      lede="No account and no uploads: your PDFs stay in your browser."
     >
       {/* Equal columns for the three steps, with the arrows as auto-width
           tracks between them, so no step's drawing is sized by how long its

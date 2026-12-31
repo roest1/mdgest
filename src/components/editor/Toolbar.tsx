@@ -522,7 +522,7 @@ function BoxesButton({
 /** Toolbar spanning both (pdf + md) panes
  * sits under tab row and above each panes respective header **/
 export function Toolbar({ docId }: { docId: string }) {
-  const isDone = false; // todo
+  const isDone = false; // TODO: nothing sets `Edits.done` yet
   // The document's edits, once it is read: what the history buttons can do.
   const edits = useEditor((s) => {
     const r = s.readings[docId];
@@ -636,7 +636,7 @@ export function Toolbar({ docId }: { docId: string }) {
         ) : (
           <button
             type="button"
-            title="Mark this document done: it locks, and its markdown goes in the export"
+            title="Not built yet: marking a document done, which will lock it against edits"
             className="flex cursor-pointer items-center gap-1.5 rounded-md
         border border-edge bg-raised/40 px-2 py-1 text-muted transition-colors
         enabled:hover:border-emerald-500/60 enabled:hover:text-emerald-200

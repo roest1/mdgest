@@ -125,7 +125,7 @@ test("the autosave note stays clear of export, however long the workspace's name
     "A workspace with a name long enough to be cut off",
   );
   mount("/edit");
-  const note = page.getByText("Autosaved in this browser · export to keep it");
+  const note = page.getByText("Autosaved in this browser only");
   const exportButton = page.getByRole("button", { name: "export" });
   // The narrowest window it is shown in, where it comes closest.
   await expect.element(note).toBeVisible();
