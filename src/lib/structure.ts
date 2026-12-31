@@ -24,10 +24,20 @@ import {
   type Line,
   type Page,
   type Role,
+  type Table,
 } from "./analysis";
+import { unspaced } from "./spacing";
 
-/** What `read.ts` hands over: a page before its blocks are made. */
-export type ReadPage = Omit<Page, "blocks">;
+/** A table as `read.ts` finds it: where it is, and which of the page's
+ *  lines are its. */
+export interface ReadTable extends Table {
+  box: Box;
+  lines: number[];
+}
+
+/** What `read.ts` hands over: a page before its blocks are made. A page
+ *  with no tables may leave them out. */
+export type ReadPage = Omit<Page, "blocks"> & { tables?: ReadTable[] };
 
 // ---- thresholds -------------------------------------------------------------
 
@@ -216,7 +226,10 @@ function spelled(word: string, rest: string, after: string): boolean {
  *  What the guess cannot tell, and gets wrong: a hyphen typed for a dash
  *  with no space before it ("Contact-" and "see the desk" reads as one
  *  word), and a minus sign or a grade at a line's end ("CD8-" and
- *  "cells", "A-" and "by"), which lose the space after them. */
+ *  "cells", "A-" and "by"), which lose the space after them.
+ *
+ *  Between two characters of a script that sets no spaces, a line's end is
+ *  none either. */
 function joinLines(lines: string[], compound: Set<string>): string {
   let text = "";
   // The end of `text` back to its last space: all a divided word can be
@@ -237,7 +250,7 @@ function joinLines(lines: string[], compound: Set<string>): string {
     const broken = hyphen ? BROKEN.exec(tail) : null;
     const rest = REST.exec(line)?.[0];
     if (!broken || !rest) {
-      add(line, " ");
+      add(line, unspaced(text, line) ? "" : " ");
       continue;
     }
     const after = line.slice(rest.length);
@@ -387,20 +400,25 @@ function split(
  * Columns win over bands when a gutter exists, because a paragraph break
  * that happens to line up across two columns is not a reason to read
  * across. */
-function readingOrder(items: Item[], unit: number): number[][] {
+function readingOrder(
+  items: Item[],
+  unit: number,
+  tables: Set<number> = new Set(),
+): number[][] {
   // Sorted by left edge once, for the whole page: a cut hands each group the
   // items in the order it was given them, so every group below this is left
   // to right already and no level has to sort for x again.
   return xyCut(
     [...items].sort(([, a], [, b]) => a.x - b.x),
     unit,
+    tables,
   );
 }
 
 /** The recursion under `readingOrder`, which `items` reaches sorted by left
  *  edge -- the order `cutsOn` needs for the gutters, and the order the cuts
  *  preserve. */
-function xyCut(items: Item[], unit: number): number[][] {
+function xyCut(items: Item[], unit: number, tables: Set<number>): number[][] {
   if (items.length <= 1) return items.length ? [items.map(([i]) => i)] : [];
   const xcuts = cutsOn(
     items,
@@ -409,7 +427,7 @@ function xyCut(items: Item[], unit: number): number[][] {
   );
   if (xcuts.length) {
     return split(items, xcuts, (b) => b.x + b.w / 2).flatMap((g) =>
-      xyCut(g, unit),
+      xyCut(g, unit, tables),
     );
   }
   // The bands want the same sweep down the page, which is the one order a
@@ -418,8 +436,21 @@ function xyCut(items: Item[], unit: number): number[][] {
   const ycuts = cutsOn(byY, ySide, BAND_GAP_RATIO * unit);
   if (ycuts.length) {
     return split(items, ycuts, (b) => b.y + b.h / 2).flatMap((g) =>
-      xyCut(g, unit),
+      xyCut(g, unit, tables),
     );
+  }
+  // A table set close over the columns of a page hides their gutter, and
+  // its own box has no gap under it to cut at. It is a band all the same:
+  // what is above it, what is beside it, what is below.
+  for (const [i, box] of byY) {
+    if (!tables.has(i)) continue;
+    const mid = (b: Box) => b.y + b.h / 2;
+    const parts = [
+      items.filter(([, b]) => mid(b) < box.y),
+      items.filter(([, b]) => mid(b) >= box.y && mid(b) <= box.y + box.h),
+      items.filter(([, b]) => mid(b) > box.y + box.h),
+    ].filter((g) => g.length);
+    if (parts.length > 1) return parts.flatMap((g) => xyCut(g, unit, tables));
   }
   // `byY` is this leaf's own copy, so it sorts in place.
   return [byY.sort(([, a], [, b]) => a.y - b.y || a.x - b.x).map(([i]) => i)];
@@ -449,6 +480,14 @@ function groupLines(
   let prevHeading = false;
   let prevMarker: Role | "" = "";
   for (const idx of order) {
+    // A table, which is numbered past the lines, is a block to itself.
+    if (idx >= lines.length) {
+      groups.push([idx]);
+      prev = null;
+      prevHeading = false;
+      prevMarker = "";
+      continue;
+    }
     const line = lines[idx];
     const heading = isHeading(line, body, boldMatters);
     const { role } = markerOf(line.text);
@@ -507,6 +546,33 @@ function groupLines(
   return groups;
 }
 
+/** Table `i` of `page` as a block. */
+function tableBlock(page: ReadPage, table: ReadTable, i: number): Block {
+  const { box, lines, rows, align } = table;
+  const words = rows.flat().flatMap((cell) => {
+    const text = cell.map((span) => span.text).join("");
+    return text ? [text] : [];
+  });
+  return {
+    id: `p${page.n}t${i}`,
+    kind: "table",
+    page: page.n,
+    box,
+    lines,
+    text: words.join(" "),
+    role: "table",
+    level: 0,
+    depth: 0,
+    bold: false,
+    italic: false,
+    marker: "",
+    size: page.lines[lines[0]]?.size ?? 0,
+    font: page.lines[lines[0]]?.font ?? "",
+    picture: -1,
+    table: { rows, align },
+  };
+}
+
 /** Where a picture goes among the text: before the text nearest to it --
  *  its label to the right on the same row, or its caption below it -- else
  *  at the end of the page. */
@@ -514,7 +580,7 @@ function placePicture(ordered: Block[], img: Block): number {
   let bestPos = ordered.length;
   let bestDist = Infinity;
   ordered.forEach((tb, i) => {
-    if (tb.kind !== "text") return;
+    if (tb.kind === "image") return;
     let dist: number | null = null;
     if (
       overlapY(tb.box, img.box) > 0 &&
@@ -550,11 +616,19 @@ export function structure(pages: ReadPage[]): Analysis {
     const unit = page.lines.length
       ? medianHeight(page.lines.map((l) => l.box))
       : 10;
-    const leaves = readingOrder(
-      page.lines.map((l, i): Item => [i, l.box]),
-      unit,
+    // A table takes its place in the order whole, as one box: its number
+    // there is past the lines'.
+    const tables = page.tables ?? [];
+    const tabled = new Set(tables.flatMap((t) => t.lines));
+    const items = page.lines.flatMap((l, i): Item[] =>
+      tabled.has(i) ? [] : [[i, l.box]],
     );
-    const order = leaves.flat();
+    tables.forEach((t, i) => items.push([page.lines.length + i, t.box]));
+    const order = readingOrder(
+      items,
+      unit,
+      new Set(tables.map((_, i) => page.lines.length + i)),
+    ).flat();
     const groups = groupLines(page.lines, order, body, boldMatters);
     /** Whether group `gi` opens with a number and is set as `line` is. Two
      *  such with nothing between are items of a list, whatever either ends
@@ -568,7 +642,15 @@ export function structure(pages: ReadPage[]): Analysis {
       );
     };
     const blocks: Block[] = [];
-    groups.forEach((group, gi) => {
+    // Counts the text blocks, for their ids. `at`, below, counts tables too.
+    let gi = -1;
+    groups.forEach((group, at) => {
+      const ti = group[0] - page.lines.length;
+      if (ti >= 0) {
+        blocks.push(tableBlock(page, tables[ti], ti));
+        return;
+      }
+      gi += 1;
       const lines = group.map((i) => page.lines[i]);
       const first = lines[0];
       const box = lines.slice(1).reduce((b, l) => union(b, l.box), first.box);
@@ -605,8 +687,8 @@ export function structure(pages: ReadPage[]): Analysis {
       const item =
         role &&
         (SENTENCE_END.test(text) ||
-          numberedLike(gi - 1, first) ||
-          numberedLike(gi + 1, first));
+          numberedLike(at - 1, first) ||
+          numberedLike(at + 1, first));
       if (!item && lines.every((l) => isHeading(l, body, boldMatters))) {
         block.role = "heading";
         // A heading has no marker: its number is the first of its words.
@@ -661,7 +743,7 @@ export function structure(pages: ReadPage[]): Analysis {
 
   const out: Page[] = pages.map((page, pi) => {
     const blocks = perPage[pi];
-    const textBlocks = blocks.filter((b) => b.kind === "text");
+    const textBlocks = blocks.filter((b) => b.kind !== "image");
 
     // List nesting by marker indent, judged within one column of the page:
     // a column is a run of non-heading blocks whose horizontal extents chain.
@@ -669,7 +751,7 @@ export function structure(pages: ReadPage[]): Analysis {
     let col = -1;
     let extent: [number, number] | null = null;
     for (const b of textBlocks) {
-      if (b.role === "heading") continue;
+      if (b.role === "heading" || b.role === "table") continue;
       const right = b.box.x + b.box.w;
       if (
         extent === null ||
@@ -697,7 +779,8 @@ export function structure(pages: ReadPage[]): Analysis {
     let item: Block | null = null;
     for (const b of textBlocks) {
       const indents = indentsByCol.get(colOf.get(b.id) ?? -1) ?? [];
-      if (b.role === "heading") {
+      if (b.role === "table") item = null;
+      else if (b.role === "heading") {
         b.level =
           levelOf.get(Math.round(b.size * 10) / 10) ?? (sizes.length || 1);
         item = null;
@@ -733,7 +816,8 @@ export function structure(pages: ReadPage[]): Analysis {
       if (img.kind === "image")
         ordered.splice(placePicture(ordered, img), 0, img);
     }
-    return { ...page, blocks: ordered };
+    const { tables: _, ...rest } = page;
+    return { ...rest, blocks: ordered };
   });
 
   return {

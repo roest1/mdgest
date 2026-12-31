@@ -25,10 +25,18 @@ import {
   type Destination,
   type Line,
   type Picture,
+  type Span,
 } from "./analysis";
 import { resolve } from "./pdf";
 import type { Figure } from "./protocol";
-import { BULLET_ONLY, MARKER_ONLY, type ReadPage } from "./structure";
+import { closed, FULL_SPACE, isLoose, respaced, unspaced } from "./spacing";
+import {
+  BULLET_ONLY,
+  MARKER_ONLY,
+  type ReadPage,
+  type ReadTable,
+} from "./structure";
+import { findTables, type Rule, type Rules } from "./tables";
 import { figureName } from "./workspace";
 
 export interface Read {
@@ -162,39 +170,57 @@ interface Drawn {
 }
 
 /** Walk the page's operators with the transform pdf.js's canvas would
- *  have at each, and note every image painted. Forms are inlined in the
+ *  have at each, and note every image painted and every path. Forms are inlined in the
  *  list between begin and end operators, which save and restore around
  *  their matrix; transparency groups save and restore too.
  *
  * The list is pdf.js's unoptimized one: what drawing a page merges -- runs
  * of inline images or masks into one group or repeat operator -- comes
  * here one image at a time (`pictures-inline-run` and the two after it). */
-async function findDrawn(page: PDFPageProxy): Promise<Drawn[]> {
+async function findDrawn(
+  page: PDFPageProxy,
+): Promise<{ images: Drawn[]; rules: Rules }> {
   const { fnArray, argsArray } = await page.getOperatorList({
     annotationMode: AnnotationMode.DISABLE,
   });
   const found: Drawn[] = [];
+  const rules: Rules = { across: [], down: [] };
+  const toPage = page.getViewport({ scale: 1 }).transform as Matrix;
   let ctm: Matrix = [1, 0, 0, 1, 0, 0];
-  const stack: Matrix[] = [];
+  // Where on the page what is drawn can be seen, taking a clip to be the box
+  // around its path. The path that sets one comes after the operator that
+  // says so, and is itself drawn under the clip before it.
+  const { width: w, height: h } = page.getViewport({ scale: 1 });
+  let seen: Box = { x: 0, y: 0, w, h };
+  let clips = false;
+  const stack: { ctm: Matrix; seen: Box }[] = [];
+  const restore = () => {
+    ({ ctm, seen } = stack.pop() ?? { ctm, seen });
+  };
   for (let i = 0; i < fnArray.length; i++) {
     const args = argsArray[i] as unknown[] | null;
     switch (fnArray[i]) {
       case OPS.save:
       case OPS.beginGroup:
-        stack.push(ctm);
+        stack.push({ ctm, seen });
         break;
       case OPS.restore:
       case OPS.endGroup:
       case OPS.paintFormXObjectEnd:
-        ctm = stack.pop() ?? ctm;
+        restore();
+        break;
+      case OPS.clip:
+      case OPS.eoClip:
+        clips = true;
         break;
       case OPS.transform:
         ctm = mul(ctm, args as Matrix);
         break;
       case OPS.paintFormXObjectBegin: {
-        stack.push(ctm);
-        const m = args?.[0];
-        if (Array.isArray(m) && m.length === 6) ctm = mul(ctm, m as Matrix);
+        stack.push({ ctm, seen });
+        // pdf.js packs it as a Float32Array, not the array the types say.
+        const m = args?.[0] as ArrayLike<number> | null | undefined;
+        if (m?.length === 6) ctm = mul(ctm, Array.from(m) as Matrix);
         break;
       }
       case OPS.paintImageXObject:
@@ -221,9 +247,130 @@ async function findDrawn(page: PDFPageProxy): Promise<Drawn[]> {
       case OPS.paintImageMaskXObject:
         found.push({ ctm, source: { kind: "mask", arg: args![0] as MaskArg } });
         break;
+      case OPS.constructPath: {
+        const [op, data] = args as [number, unknown[]];
+        const path = data?.[0];
+        if (path instanceof Float32Array) {
+          const m = mul(toPage, ctm);
+          const shapes = shapesOf(path, m);
+          // Not a path only clipped to, which draws nothing.
+          if (op !== OPS.endPath)
+            noteRules(rules, shapes, STROKES.has(op), seen);
+          const points = shapes.flatMap((shape) => shape.points);
+          if (clips && points.length) seen = overlap(seen, around(points));
+        }
+        clips = false;
+        break;
+      }
     }
   }
-  return found;
+  return { images: found, rules };
+}
+
+// ---- drawn lines ----------------------------------------------------------------
+
+/** The operators that draw a path's outline. */
+const STROKES = new Set<number>([
+  OPS.stroke,
+  OPS.closeStroke,
+  OPS.fillStroke,
+  OPS.eoFillStroke,
+  OPS.closeFillStroke,
+  OPS.closeEOFillStroke,
+]);
+/** A filled shape no thicker than this is a line. */
+const RULE_PT = 3;
+/** How far off straight a line may be, and the shortest that is a rule: a
+ *  table's lines, not a letter's drawn as a shape. */
+const SLANT_PT = 1;
+const MIN_ACROSS = 8;
+const MIN_DOWN = 5;
+
+/** The steps of a path as pdf.js packs them, each followed by its points:
+ *  one, one, three, two and none. */
+const PATH_POINTS = [1, 1, 3, 2, 0];
+
+/** One stretch of a path, drawn without lifting the pen, on the page: its
+ *  points, and which of its sides are straight. */
+interface Shape {
+  points: [number, number][];
+  sides: [number, number][][];
+  curved: boolean;
+}
+
+function shapesOf(path: Float32Array, m: Matrix): Shape[] {
+  const shapes: Shape[] = [];
+  let shape: Shape = { points: [], sides: [], curved: false };
+  for (let i = 0; i < path.length;) {
+    const step = path[i++];
+    const count = PATH_POINTS[step];
+    if (count === undefined) break;
+    if (step === 0 || !shapes.length)
+      shapes.push((shape = { points: [], sides: [], curved: false }));
+    const { points, sides } = shape;
+    if (count === 0) {
+      if (points.length > 1) sides.push([points[points.length - 1], points[0]]);
+      continue;
+    }
+    const p: [number, number] = [
+      path[i + 2 * count - 2],
+      path[i + 2 * count - 1],
+    ];
+    i += 2 * count;
+    Util.applyTransform(p, m); // in place
+    if (step === 1 && points.length) sides.push([points[points.length - 1], p]);
+    if (count > 1) shape.curved = true;
+    points.push(p);
+  }
+  return shapes;
+}
+
+/** What `a` and `b` share: a box of no size where they share nothing. */
+function overlap(a: Box, b: Box): Box {
+  const x = Math.max(a.x, b.x);
+  const y = Math.max(a.y, b.y);
+  return {
+    x,
+    y,
+    w: Math.max(0, Math.min(a.x + a.w, b.x + b.w) - x),
+    h: Math.max(0, Math.min(a.y + a.h, b.y + b.h) - y),
+  };
+}
+
+/** Note the lines across and down the page that a path draws: its straight
+ *  sides where they are stroked, a filled shape thin enough to be a line,
+ *  and the sides of any other filled box, whose edges bound what is in it
+ *  as a line would. Only what is in `seen` is there to be read: a pattern
+ *  runs on under the edge of the picture it is clipped to. */
+function noteRules(rules: Rules, shapes: Shape[], stroked: boolean, seen: Box) {
+  // A line along the clip's own edge still shows half its width.
+  const [left, top] = [seen.x - SLANT_PT, seen.y - SLANT_PT];
+  const [right, low] = [seen.x + seen.w + SLANT_PT, seen.y + seen.h + SLANT_PT];
+  const note = ([x0, y0]: number[], [x1, y1]: number[], edge: boolean) => {
+    const [w, h] = [Math.abs(x1 - x0), Math.abs(y1 - y0)];
+    const [x, y] = [(x0 + x1) / 2, (y0 + y1) / 2];
+    if (h <= SLANT_PT && w >= MIN_ACROSS) {
+      const from = Math.max(Math.min(x0, x1), left);
+      const to = Math.min(Math.max(x0, x1), right);
+      if (y >= top && y <= low && to - from >= MIN_ACROSS)
+        rules.across.push({ at: y, from, to, edge });
+    } else if (w <= SLANT_PT && h >= MIN_DOWN) {
+      const from = Math.max(Math.min(y0, y1), top);
+      const to = Math.min(Math.max(y0, y1), low);
+      if (x >= left && x <= right && to - from >= MIN_DOWN)
+        rules.down.push({ at: x, from, to, edge });
+    }
+  };
+  for (const { points, sides, curved } of shapes) {
+    if (points.length < 2) continue;
+    const { x, y, w, h } = around(points);
+    if (stroked) for (const [a, b] of sides) note(a, b, false);
+    else if (Math.min(w, h) <= RULE_PT) {
+      if (w > h) note([x, y + h / 2], [x + w, y + h / 2], false);
+      else note([x + w / 2, y], [x + w / 2, y + h], false);
+    } else if (!curved && points.length <= 5)
+      for (const [a, b] of sides) note(a, b, true);
+  }
 }
 
 function canvasOf(w: number, h: number): HTMLCanvasElement {
@@ -371,7 +518,7 @@ async function imageOf(
 
 async function readPictures(
   page: PDFPageProxy,
-): Promise<{ pictures: Picture[]; figures: Figure[] }> {
+): Promise<{ pictures: Picture[]; figures: Figure[]; rules: Rules }> {
   const viewport = page.getViewport({ scale: 1 });
   const toPage = viewport.transform as Matrix;
   const pictures: Picture[] = [];
@@ -382,7 +529,8 @@ async function readPictures(
   // Where each image lands, and its pixels asked for: every one at once, so
   // a page naming images pdf.js is slow to send waits for the slowest, not
   // for each in turn.
-  const placed = (await findDrawn(page)).flatMap((drawn) => {
+  const { images, rules } = await findDrawn(page);
+  const placed = images.flatMap((drawn) => {
     // The unit square under the transform is where the image lands.
     const m = mul(toPage, drawn.ctm);
     const corners = (
@@ -447,7 +595,7 @@ async function readPictures(
     });
     figures.push({ name, bytes });
   }
-  return { pictures, figures };
+  return { pictures, figures, rules };
 }
 
 // ---- text -----------------------------------------------------------------------
@@ -460,11 +608,20 @@ interface Run {
    *  width already covers it, so no gap on the page will show it. */
   lead: boolean;
   trail: boolean;
+  /** Whether the spaces in its string are only Chinese or Japanese type set
+   *  loose (`isLoose`). `text` keeps them: a table's columns are told by
+   *  them. */
+  loose: boolean;
   box: Box;
   /** Where the run sits, as against where its ink reaches: the y its
    *  glyphs stand on. Two runs of one line share it however tall either
    *  one's ink is. */
   base: number;
+  /** The x it starts at on that line: for type set up or down the page, the
+   *  line it stands on. */
+  foot: number;
+  /** Which way it reads: 0 across the page, -1 up it, 1 down it. */
+  turn: -1 | 0 | 1;
   size: number;
   bold: boolean;
   italic: boolean;
@@ -636,6 +793,10 @@ function fontName(raw: string | undefined): string {
   return name.includes("+") ? name.slice(name.indexOf("+") + 1) : name;
 }
 
+/** The same words this close to where they were drawn (× the font size) are
+ *  the same ink. */
+const TWICE = 0.15;
+
 async function readRuns(page: PDFPageProxy): Promise<Run[]> {
   const viewport = page.getViewport({ scale: 1 });
   const content = await page.getTextContent();
@@ -692,6 +853,8 @@ async function readRuns(page: PDFPageProxy): Promise<Run[]> {
     ),
   );
 
+  /** Where each text starts, wherever on the page it is. */
+  const drawn = new Map<string, [number, number][]>();
   const runs: Run[] = [];
   for (const item of content.items) {
     if (!("str" in item) || !("transform" in item)) continue;
@@ -753,13 +916,24 @@ async function readRuns(page: PDFPageProxy): Promise<Run[]> {
           const w = item.width;
           return around([at(0, bottom), at(w, bottom), at(0, top), at(w, top)]);
         })();
-    const base = at(0, 0)[1];
+    const [foot, base] = at(0, 0);
+    // Drawn again where it is, to look bold or to throw a shadow.
+    const near = Math.min(TWICE * size, item.width / 2);
+    const same = drawn.get(text) ?? [];
+    if (same.some(([x, y]) => Math.hypot(x - foot, y - base) <= near)) continue;
+    drawn.set(text, [...same, [foot, base]]);
+    const advance = vertical ? item.height : (item.width * tall) / wide;
+    const [ahead, along] = [at(1, 0)[0] - foot, at(1, 0)[1] - base];
+    const turn = Math.abs(ahead) > 0.1 ? 0 : along < 0 ? -1 : 1;
     runs.push({
       text,
       lead: raw.startsWith(" "),
       trail: raw.endsWith(" "),
+      loose: isLoose(raw, advance / size),
       box,
       base,
+      foot,
+      turn: vertical ? 0 : turn,
       size,
       ...face,
     });
@@ -973,21 +1147,40 @@ function neighbors(bands: Run[][], i: number): Run[][] {
   return groups;
 }
 
+/** Whether there is a space between two runs of a line, `gap` apart: the page
+ *  left one, or pdf.js's strings had it. */
+function spaceAfter(previous: Run, run: Run, gap: number): boolean {
+  if (unspaced(previous.text, run.text))
+    return (
+      (previous.trail && !previous.loose) ||
+      (run.lead && !run.loose) ||
+      gap > FULL_SPACE * run.size
+    );
+  return (
+    previous.trail || run.lead || gap > SPACE_GAP_RATIO * Math.max(run.box.h, 1)
+  );
+}
+
+/** A cell's line in a script without spaces that ends this far short of the
+ *  cell's widest (× the font size) was ended by the writer, and does not go
+ *  on in the next. A line that wraps ends short by a character, or two where
+ *  the next may not start with a punctuation mark. */
+const ENDED_SHORT = 2.5;
+
+/** What a run says, without the spaces that are only loose setting. */
+const saidBy = (run: Run) => (run.loose ? closed(run.text) : run.text);
+
 /** One line from the runs that make it: the words joined, spaced where the
  *  page left a gap or pdf.js's strings had a space, and the style most of
  *  the characters have. */
 function lineOf(group: Run[]): Line {
-  let text = group[0].text;
+  let text = saidBy(group[0]);
   let box = group[0].box;
   let edge = box.x + box.w;
   let previous = group[0];
   for (const run of group.slice(1)) {
     const gap = run.box.x - edge;
-    const spaced =
-      previous.trail ||
-      run.lead ||
-      gap > SPACE_GAP_RATIO * Math.max(run.box.h, 1);
-    text += spaced ? ` ${run.text}` : run.text;
+    text += (spaceAfter(previous, run, gap) ? " " : "") + saidBy(run);
     box = union(box, run.box);
     edge = Math.max(edge, run.box.x + run.box.w);
     previous = run;
@@ -1000,7 +1193,7 @@ function lineOf(group: Run[]): Line {
     group.filter((r) => r.italic).reduce((n, r) => n + chars(r), 0) * 2 > total;
   const most = group.reduce((p, q) => (chars(q) > chars(p) ? q : p));
   return {
-    text: text.replace(/\s+/g, " ").trim(),
+    text: respaced(text.replace(/\s+/g, " ").trim()),
     box: rounded(box),
     size: Math.round(most.size * 10) / 10,
     bold,
@@ -1009,13 +1202,196 @@ function lineOf(group: Run[]): Line {
   };
 }
 
-function readLines(runs: Run[]): Line[] {
-  const lines: Line[] = [];
+/** Runs as the lines they make: each baseline's, cut at its gutters. */
+function layLines(runs: Run[]): Run[][][] {
   const bands = baselines(runs);
-  for (let i = 0; i < bands.length; i += 1) {
-    for (const group of neighbors(bands, i)) lines.push(lineOf(group));
+  return bands.map((_, i) => neighbors(bands, i));
+}
+
+const downThePage = (p: Line, q: Line) =>
+  p.box.y - q.box.y || p.box.x - q.box.x;
+
+// ---- tables ---------------------------------------------------------------------
+
+const boxAround = (runs: Run[]): Box =>
+  runs.map((run) => run.box).reduce(union);
+
+/** A cell's lines as its spans: the runs, those next to one another in one
+ *  style and of one link together. `linkOf` says where a run links. */
+function spansOf(
+  lines: Run[][],
+  linkOf: (run: Run) => LinkTarget | undefined,
+): Span[] {
+  const spans: (Span & { target?: LinkTarget })[] = [];
+  const widths = lines.map((line) => boxAround(line).w);
+  const widest = Math.max(...widths);
+  for (const [i, line] of lines.entries()) {
+    const above = i > 0 ? widths[i - 1] : widest;
+    let previous: Run | null = null;
+    for (const run of line) {
+      const gap = previous ? run.box.x - previous.box.x - previous.box.w : 0;
+      const target = linkOf(run);
+      const open = spans[spans.length - 1];
+      const spaced = previous
+        ? spaceAfter(previous, run, gap)
+        : !unspaced(open?.text ?? "", run.text) ||
+          above + ENDED_SHORT * run.size < widest;
+      const glue = open && spaced ? " " : "";
+      if (
+        open &&
+        open.bold === run.bold &&
+        open.italic === run.italic &&
+        open.target === target
+      )
+        open.text += glue + saidBy(run);
+      else {
+        if (open) open.text += glue;
+        spans.push({
+          text: saidBy(run),
+          bold: run.bold,
+          italic: run.italic,
+          target,
+        });
+      }
+      previous = run;
+    }
   }
-  return lines.sort((p, q) => p.box.y - q.box.y || p.box.x - q.box.x);
+  return spans.map(({ target, ...span }) => ({
+    ...span,
+    text: respaced(span.text),
+    ...(target && ("url" in target ? { href: target.url } : { to: target.to })),
+  }));
+}
+
+/** A cell without the dots that lead from it to the next: the table's own
+ *  columns say what they did. */
+function undotted(spans: Span[]): Span[] {
+  const last = spans[spans.length - 1];
+  const text = last?.text.replace(/\s*(?:\.{4,}|(?:\. ){3,}\.?)\s*$/, "");
+  if (!last || text === last.text) return spans;
+  return [...spans.slice(0, -1), ...(text ? [{ ...last, text }] : [])];
+}
+
+/** Fewer runs than this set up the page are labels, and not a table. */
+const MIN_TURNED = 12;
+
+/** The tables set sideways on the page: looked for among the runs turned one
+ *  way, in the frame that has them upright, where a table is as any other.
+ *  `box` is where each is on the page, and `home` takes a box there back. */
+function findTurned(runs: Run[], rules: Rules, turn: -1 | 1) {
+  const own = runs.filter((run) => run.turn === turn);
+  if (own.length < MIN_TURNED) return [];
+  // Type that runs up the page has its right at the top and its foot at the
+  // right; type that runs down it, the other way about.
+  const upright = ({ x, y, w, h }: Box): Box =>
+    turn < 0
+      ? { x: -y - h, y: x, w: h, h: w }
+      : { x: y, y: -x - w, w: h, h: w };
+  const home = ({ x, y, w, h }: Box): Box =>
+    turn < 0
+      ? { x: y, y: -x - w, w: h, h: w }
+      : { x: -y - h, y: x, w: h, h: w };
+  const from = new Map(
+    own.map((run) => [
+      {
+        ...run,
+        box: upright(run.box),
+        base: turn < 0 ? run.foot : -run.foot,
+      },
+      run,
+    ]),
+  );
+  // A line across the page is one down it, and the other way about.
+  const flip = ({ from, to, ...rule }: Rule) => ({
+    ...rule,
+    from: -to,
+    to: -from,
+  });
+  const turned: Rules =
+    turn < 0
+      ? {
+          across: rules.down.map(flip),
+          down: rules.across.map((r) => ({ ...r, at: -r.at })),
+        }
+      : {
+          across: rules.down.map((r) => ({ ...r, at: -r.at })),
+          down: rules.across.map(flip),
+        };
+  const { tables } = findTables([...from.keys()], turned, layLines);
+  return tables.map((table) => ({
+    table,
+    home,
+    held: [...new Set(table.rows.flat(3))].map((run) => from.get(run)!),
+  }));
+}
+
+/** The page's lines, in order down it, and its tables. A table's text is
+ *  lines too, one for each line of each cell. */
+function readLines(
+  runs: Run[],
+  rules: Rules,
+  links: { box: Box; target: LinkTarget }[],
+): { lines: Line[]; tables: ReadTable[] } {
+  // On a page set mostly sideways, its tables are looked for that way first:
+  // short figures line up level across them too, a row for each column.
+  const first = ([-1, 1] as const).find(
+    (turn) => 2 * runs.filter((run) => run.turn === turn).length > runs.length,
+  );
+  const mostly = first ? findTurned(runs, rules, first) : [];
+  const theirs = new Set(mostly.flatMap((found) => found.held));
+  const level = findTables(
+    runs.filter((run) => !theirs.has(run)),
+    rules,
+    layLines,
+  );
+  // Labels turned to fit a table's narrow columns are not one of their own.
+  const labels = ([-1, 1] as const)
+    .flatMap((turn) => findTurned(level.rest, rules, turn))
+    .filter(
+      ({ home, table }) =>
+        !level.tables.some(
+          ({ box }) =>
+            overlapX(box, home(table.box)) > 0 &&
+            overlapY(box, home(table.box)) > 0,
+        ),
+    );
+  const sideways = [...mostly, ...labels];
+  const held = new Set(sideways.flatMap((found) => found.held));
+  const rest = level.rest.filter((run) => !held.has(run));
+  const tables = [
+    ...level.tables.map((table) => ({ ...table, home: (box: Box) => box })),
+    ...sideways.map(({ table, home }) => ({ ...table, home })),
+  ];
+  const lines = layLines(rest).flat().map(lineOf);
+  const linkOf = (on: Box) =>
+    links.find(
+      ({ box }) =>
+        Math.max(0, overlapX(box, on)) * Math.max(0, overlapY(box, on)) >=
+        LINK_COVER * on.w * on.h,
+    )?.target;
+  const own = tables.map((table) => {
+    const said = [...new Set(table.rows.flat(2))].map((runs) => {
+      const line = lineOf(runs);
+      return { ...line, box: table.home(line.box) };
+    });
+    lines.push(...said);
+    return said;
+  });
+  lines.sort(downThePage);
+  const at = new Map(lines.map((line, i) => [line, i]));
+  return {
+    lines,
+    tables: tables.map(({ home, ...table }, i) => ({
+      box: rounded(home(table.box)),
+      lines: own[i].map((line) => at.get(line)!).sort((a, b) => a - b),
+      rows: table.rows.map((row) =>
+        row.map((cell) =>
+          undotted(spansOf(cell, (run) => linkOf(home(run.box)))),
+        ),
+      ),
+      align: table.align,
+    })),
+  };
 }
 
 // ---- links ----------------------------------------------------------------------
@@ -1153,12 +1529,13 @@ export async function readPage(
   doc?: PDFDocumentProxy,
 ): Promise<Read> {
   const { width, height } = page.getViewport({ scale: 1 });
-  const { pictures, figures } = await readPictures(page);
+  const { pictures, figures, rules } = await readPictures(page);
   const runs = await readRuns(page);
   // Taken before the runs are grouped, whatever the grouping does to them.
   const text = runs.map((run) => run.text).join(" ");
-  const lines = readLines(runs);
-  markLinks(lines, await readLinks(page, doc));
+  const links = await readLinks(page, doc);
+  const { lines, tables } = readLines(runs, rules, links);
+  markLinks(lines, links);
   // The decoded images are the bulk of what pdf.js holds per page, and a
   // page being drawn keeps its own; this only frees what nothing is using.
   page.cleanup();
@@ -1169,6 +1546,7 @@ export async function readPage(
       height: round(height),
       lines,
       pictures,
+      tables,
     },
     figures,
     text,

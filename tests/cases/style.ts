@@ -125,4 +125,17 @@ export const style: Case[] = [
       "",
     ].join("\n"),
   },
+  {
+    name: "style-drawn-twice",
+    about:
+      "Words drawn again a hair away, to look bold or throw a shadow, are read once; the same word further on is another.",
+    pages: [
+      (pen) => {
+        for (const off of [0, 0.4, 0.8])
+          pen.text(X + off, TOP, "Pumps are inspected yearly, and gauges too.");
+        for (const x of [0, 40]) pen.text(X + x, TOP + 40, "Pump");
+      },
+    ],
+    blocks: ["p Pumps are inspected yearly, and gauges too.", "p Pump Pump"],
+  },
 ];

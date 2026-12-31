@@ -9,6 +9,7 @@
  *     alpha a. Words           and two spaces per level of nesting
  *     bullet Words             an item with no marker: a detail line
  *   image p1-i0.png            a picture
+ *   table A | B / 1 | 2        a table: its cells, and its rows
  *   ---                        a page break
  *
  * and a block that links ends ` -> ` and where it points: a URL, or a page
@@ -48,6 +49,19 @@ function brief(block: Block): string {
 function kind(block: Block): string {
   if (block.kind === "image")
     return `image ${block.picture < 0 ? "?" : `p${block.page}-i${block.picture}.png`}`;
+  if (block.table)
+    return `table ${block.table.rows
+      .map((row) =>
+        row
+          .map((c) =>
+            c
+              .map((s) => s.text)
+              .join("")
+              .trim(),
+          )
+          .join(" | "),
+      )
+      .join(" / ")}`;
   if (block.role === "heading") return `h${block.level} ${block.text}`;
   if (block.role === "para") return `p ${block.text}`;
   // A detail line made an item has no marker of its own.

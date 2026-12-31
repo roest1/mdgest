@@ -32,6 +32,9 @@ name that tells the page to read the document again. `read.test.ts` drives `read
 document cannot be made to show: a font still loading when the text is read
 is waited for, not read as regular; and a picture whose pixels pdf.js cannot
 hand over is the page under it, cut from one render in the right place.
+`spacing.test.ts` covers which spaces between Chinese or Japanese characters
+are the writer's, and `read.test.ts` that a page's are read so: the standard
+faces the cases are drawn in have no such characters.
 `emit.test.ts` covers the map beside the markdown: each block's number on
 its page and the line it went on, which the numbered boxes read, and what
 a hidden block -- a comment, numbered -- and a deleted one -- no line, no

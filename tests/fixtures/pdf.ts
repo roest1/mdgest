@@ -14,6 +14,13 @@ import {
   PDFString,
   StandardFontEmbedder,
   StandardFonts,
+  clip,
+  degrees,
+  endPath,
+  grayscale,
+  popGraphicsState,
+  pushGraphicsState,
+  rectangle,
   type PDFFont,
 } from "pdf-lib";
 import { solidPng } from "./png";
@@ -22,13 +29,14 @@ export const PAGE_W = 612;
 export const PAGE_H = 792;
 
 export type Face =
-  "regular" | "bold" | "italic" | "boldItalic" | "symbol" | "dingbats";
+  "regular" | "bold" | "italic" | "boldItalic" | "mono" | "symbol" | "dingbats";
 
 const FONTS: Record<Face, StandardFonts> = {
   regular: StandardFonts.Helvetica,
   bold: StandardFonts.HelveticaBold,
   italic: StandardFonts.HelveticaOblique,
   boldItalic: StandardFonts.HelveticaBoldOblique,
+  mono: StandardFonts.Courier,
   symbol: StandardFonts.Symbol,
   dingbats: StandardFonts.ZapfDingbats,
 };
@@ -39,6 +47,8 @@ export interface Style {
   /** Points above the baseline the run is set on, as `Ts` raises a
    *  superscript. Negative for a subscript. */
   rise?: number;
+  /** Set up the page: a table turned to fit it reads so. */
+  up?: boolean;
 }
 
 type Op =
@@ -53,6 +63,7 @@ type Op =
       text: string;
       size: number;
       face: Face;
+      up?: boolean;
     }
   | {
       kind: "image";
@@ -71,6 +82,11 @@ type Op =
       h: number;
       to: Place;
     }
+  /** A filled box: a line drawn as one, or the shade behind a cell. */
+  | { kind: "fill"; x: number; y: number; w: number; h: number; shade: number }
+  | { kind: "stroke"; x: number; y: number; to: [number, number] }
+  | { kind: "clip"; x: number; y: number; w: number; h: number }
+  | { kind: "unclip" }
   | { kind: "undecodable"; x: number; y: number; w: number; h: number }
   | {
       kind: "inline";
@@ -120,6 +136,7 @@ export class Pen {
       text,
       size: style.size ?? BODY,
       face: style.face ?? "regular",
+      up: style.up,
     });
     return y;
   }
@@ -186,6 +203,24 @@ export class Pen {
     { px = 16, mask = false, shade = 0 } = {},
   ): void {
     this.ops.push({ kind: "inline", x, y, w, h, px, mask, shade });
+  }
+
+  /** A hairline from (`x`, `y`) to (`x1`, `y1`). */
+  stroke(x: number, y: number, x1: number, y1: number): void {
+    this.ops.push({ kind: "stroke", x, y, to: [x1, y1] });
+  }
+
+  /** A box filled gray at (`x`, `y`), top-left: `shade` 0 is black. */
+  fill(x: number, y: number, w: number, h: number, shade = 0): void {
+    this.ops.push({ kind: "fill", x, y, w, h, shade });
+  }
+
+  /** What `draw` draws, seen only inside the box at (`x`, `y`), top-left.
+   *  Inline images are not held to it: they are drawn after the rest. */
+  clipped(x: number, y: number, w: number, h: number, draw: Draw): void {
+    this.ops.push({ kind: "clip", x, y, w, h });
+    draw(this);
+    this.ops.push({ kind: "unclip" });
   }
 
   /** A link annotation over the box at (`x`, `y`), top-left. */
@@ -271,7 +306,13 @@ export async function buildPdf(
       if (op.kind === "text") {
         const font = faces[op.face];
         const x = typeof op.x === "number" ? op.x : end + op.x.gap;
-        page.drawText(op.text, { x, y: PAGE_H - op.y, size: op.size, font });
+        page.drawText(op.text, {
+          x,
+          y: PAGE_H - op.y,
+          size: op.size,
+          font,
+          ...(op.up && { rotate: degrees(90) }),
+        });
         end = x + font.widthOfTextAtSize(op.text, op.size);
       } else if (op.kind === "image") {
         const img = await doc.embedPng(solidPng(op.px[0], op.px[1]));
@@ -281,6 +322,29 @@ export async function buildPdf(
           width: op.w,
           height: op.h,
         });
+      } else if (op.kind === "fill") {
+        page.drawRectangle({
+          x: op.x,
+          y: PAGE_H - op.y - op.h,
+          width: op.w,
+          height: op.h,
+          color: grayscale(op.shade),
+        });
+      } else if (op.kind === "stroke") {
+        page.drawLine({
+          start: { x: op.x, y: PAGE_H - op.y },
+          end: { x: op.to[0], y: PAGE_H - op.to[1] },
+          thickness: 0.5,
+        });
+      } else if (op.kind === "clip") {
+        page.pushOperators(
+          pushGraphicsState(),
+          rectangle(op.x, PAGE_H - op.y - op.h, op.w, op.h),
+          clip(),
+          endPath(),
+        );
+      } else if (op.kind === "unclip") {
+        page.pushOperators(popGraphicsState());
       } else if (op.kind === "inline") {
         inline += inlineImage(op);
       } else if (op.kind === "undecodable") {

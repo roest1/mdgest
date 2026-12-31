@@ -12,7 +12,7 @@
  * Pure: the emitter calls it, and so does the benchmark that checks where
  * links land (`bench/links`). */
 
-import type { Analysis, Block, Destination, Page } from "./analysis";
+import type { Analysis, Block, Destination, Page, Span } from "./analysis";
 
 /** How far a block may reach below the place and still be above it, as a
  *  share of its type size: a descender's worth. A writer's place for a
@@ -112,14 +112,27 @@ export class Slugger {
   }
 }
 
+/** The pieces of a table's cells that can link, in the order written. */
+export function spansIn(block: Block): Span[] {
+  return block.table?.rows.flat(2) ?? [];
+}
+
+/** What a link is known by: its block's id, or for one in a table's cell,
+ *  which of the table's pieces it is besides. */
+export function linkId(block: Block, span: number): string {
+  return `${block.id}/${span}`;
+}
+
 /** A document's links within itself: every block, in the order written,
- *  and for each block that links, the block it lands on. */
+ *  and for each block or piece of a cell that links, the block it lands
+ *  on. */
 export interface Linked {
   order: Block[];
   /** Each block's place in `order`, by id. */
   at: Map<string, number>;
-  /** The blocks that link within the document, by id, and the place in
-   *  `order` of the block each lands on; -1 where it lands on nothing. */
+  /** The links within the document, by id -- their block's, or `linkId`'s
+   *  -- and the place in `order` of the block each lands on; -1 where it
+   *  lands on nothing. */
   lands: Map<string, number>;
 }
 
@@ -130,14 +143,19 @@ const linkedOf = new WeakMap<Analysis, Linked | null>();
 export function linked(analysis: Analysis): Linked | null {
   if (linkedOf.has(analysis)) return linkedOf.get(analysis)!;
   const order = analysis.pages.flatMap((p) => p.blocks);
-  const sources = order.filter((b) => b.to);
+  const sources = order.flatMap((b): [string, Destination][] => [
+    ...(b.to ? [[b.id, b.to] as [string, Destination]] : []),
+    ...spansIn(b).flatMap((span, i): [string, Destination][] =>
+      span.to ? [[linkId(b, i), span.to]] : [],
+    ),
+  ]);
   let out: Linked | null = null;
   if (sources.length) {
     const at = new Map(order.map((b, i) => [b.id, i]));
     const lands = new Map(
-      sources.map((b) => {
-        const on = landing(analysis, b.to!);
-        return [b.id, on ? at.get(on.id)! : -1] as const;
+      sources.map(([id, to]) => {
+        const on = landing(analysis, to);
+        return [id, on ? at.get(on.id)! : -1] as const;
       }),
     );
     out = { order, at, lands };

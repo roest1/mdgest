@@ -9,6 +9,7 @@ import { lists } from "./lists";
 import { pages } from "./pages";
 import { pictures } from "./pictures";
 import { style } from "./style";
+import { tables } from "./tables";
 import { words } from "./words";
 
 export const cases: Record<string, Case[]> = {
@@ -19,5 +20,6 @@ export const cases: Record<string, Case[]> = {
   style,
   links,
   pictures,
+  tables,
   pages,
 };

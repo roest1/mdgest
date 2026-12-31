@@ -125,6 +125,27 @@ export function samePlace(a: Destination, b: Destination): boolean {
   return a.page === b.page && a.x === b.x && a.y === b.y;
 }
 
+/** A piece of a table's cell, set in one style. */
+export interface Span {
+  text: string;
+  bold: boolean;
+  italic: boolean;
+  /** Where the piece links, as a `Line`'s does. */
+  href?: string;
+  to?: Destination;
+}
+
+/** How a column of a table is set; null for the usual, to the left. */
+export type Align = "center" | "right" | null;
+
+/** A table as the page prints it: every row as long as the first, which is
+ *  the heading's, a cell that spans several written in each. A cell with
+ *  nothing in it has no spans. */
+export interface Table {
+  rows: Span[][][];
+  align: Align[];
+}
+
 /** One image drawn on a page, with the bounds it was drawn to. Only images
  *  large enough to be figures are pictures at all: a hairline rule or a
  *  bullet glyph drawn as a bitmap is left out at reading time, so every
@@ -147,6 +168,7 @@ export const ROLES = [
   "alpha",
   "roman",
   "image",
+  "table",
 ] as const;
 export type Role = (typeof ROLES)[number];
 
@@ -157,13 +179,13 @@ export const LIST_ROLES: readonly Role[] = [
   "roman",
 ];
 
-/** A unit of the markdown: a paragraph, a heading, one list item, a picture.
- *  Its id is its position -- `p{page}b{index}` for text, `p{page}i{index}`
- *  for a picture -- which is what `edits.json` keys to. See `Status` in
+/** A unit of the markdown: a paragraph, a heading, one list item, a picture,
+ *  a table. Its id is its position -- `p{page}b{index}` for text,
+ *  `p{page}i{index}` for a picture, `p{page}t{index}` for a table -- which is what `edits.json` keys to. See `Status` in
  *  `protocol.ts` for what that means for a revised source. */
 export interface Block {
   id: string;
-  kind: "text" | "image";
+  kind: "text" | "image" | "table";
   page: number;
   box: Box;
   /** Indexes into the page's `lines`, in reading order. Empty for a picture. */
@@ -183,6 +205,8 @@ export interface Block {
   font: string;
   /** Index into the page's `pictures` for an image block; -1 otherwise. */
   picture: number;
+  /** What a table block holds; its `text` is the same words in a row. */
+  table?: Table;
   /** Where the block links, when every line of it carries one link. The
    *  markdown writes the block as `[text](href)`. */
   href?: string;
