@@ -1,5 +1,9 @@
 # Contributing
 
+The [shared contributing guide](https://github.com/roest1/.github/blob/HEAD/CONTRIBUTING.md)
+holds here too: comments, docs, commits and pull requests. This file adds what
+is particular to mdgest, and wins where the two differ.
+
 ## Development
 
 ### Prerequisites
@@ -56,6 +60,29 @@ on any known advisory in the packages.
 
 None of these reach the browser. What runs there is the
 [tech stack in the README](README.md#tech-stack).
+
+### What a claim may say
+
+The README, the landing page's guarantees and a benchmark score promise what
+the tests hold, and nothing more. The [fidelity check](tests/README.md#what-is-tested)
+shows that words were kept, not that a heading was read as a heading. A
+sentence that implies more is a bug, in the docs or in the code.
+
+### What a fixture may hold
+
+Every PDF in `tests/` is made by the tests, from text written for it. Nothing
+from a real document anyone else owns is committed: the repository is public.
+The benchmarks' corpora stay in their cache, outside the repository.
+
+A case is named for what its markdown must hold, not for the function it
+runs: `style-partial`, whose `about` says emphasis is all or nothing.
+
+### Commit titles
+
+The title is `area: what is now true`. The area is the part of mdgest it
+touches, in lowercase (`reader`, `emit`, `edits`, `bench`); the rest states
+what holds once it lands, not a command:
+`emit: a hidden block is a comment, a deleted one nothing`.
 
 ## Build
 
