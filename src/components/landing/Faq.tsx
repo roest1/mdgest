@@ -72,10 +72,10 @@ const QA = [
   },
   {
     q: "Which browsers?",
-    a: `Chrome and Edge 102 or later, Firefox 114 or later, Safari 15.4 or
-      later. The floor is set by the origin-private file system (OPFS),
-      module workers and Web Locks, which are what let the engine stay synchronous,
-      off the thread that paints, and safe with two tabs open.`,
+    // The README's "Browser floor" is where these are worked out.
+    a: `Chrome and Edge 147 or later, Firefox 144 or later, Safari 26.2 or
+      later, on a computer or a tablet. The floor is set by pdf.js, which
+      reads and draws your PDFs and is written for the latest browsers.`,
   },
   {
     q: "Is it free?",

@@ -41,9 +41,9 @@ import {
  *  the platform tests, which hold it to replacing a file already at the
  *  destination. That replace is what `replaceFile` is built on. Safari
  *  made a move replace what is already there in 17.0 (its release notes:
- *  "starting to overwrite target by default"), under the floor the README
- *  sets at 18 -- so at the floor, a move that refuses is a failure to
- *  report, not one to write around.
+ *  "starting to overwrite target by default"), under the README's
+ *  browser floor -- so a move that refuses is a failure to report, not one
+ *  to write around.
  *
  *  Spec: https://fs.spec.whatwg.org/#api-filesystemsyncaccesshandle
  *  Tests: wpt/fs/script-tests/FileSystemFileHandle-move.js */
