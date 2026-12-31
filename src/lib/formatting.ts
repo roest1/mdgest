@@ -2,9 +2,8 @@
  *  the edit each press makes.
  *
  * The bar is for text: it is there only while every selected block it
- * would act on is text, as init/monorepo's was. Deleted blocks are left
- * out of it, as they are of hiding (`hiding.ts`): the markdown writes
- * nothing of them to format.
+ * would act on is text. Deleted blocks are left out of it, as they are of
+ * hiding (`hiding.ts`): the markdown writes nothing of them to format.
  *
  * Each button acts on all of them at once, as one undo step, and is lit
  * when what it sets is already so of every one -- the reader's call with

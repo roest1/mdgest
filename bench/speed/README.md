@@ -51,9 +51,9 @@ On 2026-11-17 the two agreed within 3ms on every scenario.
 
 ## What an edit may cost
 
-An edit emits the whole markdown again (about 10ms for 792 pages, 190ms for
-a 1,404-page textbook), so every memoised piece of the panes is handed new
-objects. Each must draw again only for what it shows:
+An edit writes again only the pages it changes, but puts the whole markdown
+together anew, so every memoised piece of the panes is handed new objects. Each
+must draw again only for what it shows:
 
 - **Compare what is drawn, not who holds it.** A page of the markdown takes
   the whole map of placed blocks for its notes' numbers. Compared by

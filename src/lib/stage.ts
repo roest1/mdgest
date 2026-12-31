@@ -9,7 +9,7 @@
  * one write that happens outside that rule is `seed` recording hashes of
  * documents already in OPFS, which changes nothing anybody dropped. What
  * this file calls a commit is the landing's "Create new workspace" or
- * "Continue workspace" button; the README says "open".
+ * "Continue workspace" button.
  *
  * One workspace at a time. The slot holds either an upload with a manifest
  * or the workspace already in OPFS from an earlier visit, seeded on the first
@@ -913,8 +913,8 @@ export function commit(): Promise<{ docs: string[] }> {
     if (named) pending.name = final.name = named;
     // Whatever else an entry carries -- the decisions an export packed into
     // it -- travels through as it arrived, as `parseManifest` promises.
-    // Nothing here reads it yet: the editor, when it lands, is what takes
-    // decisions out of an entry and into the document's own files.
+    // Nothing takes the decisions out of an entry and into the document's own
+    // files yet (`exchange.ts`), so an uploaded workspace opens without them.
     //
     // Except for a revised source, whose decisions were made on bytes that
     // are about to be replaced: they go out of both manifests, and the

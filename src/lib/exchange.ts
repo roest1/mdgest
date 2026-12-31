@@ -13,10 +13,10 @@
  *
  * An entry with no decisions is its hash and its check alone.
  *
- * This slice is what the stage needs of it: the names of the fields that
+ * Only what the stage needs of it is built: the names of the fields that
  * are decisions, so a source being replaced can shed them. Packing an entry
  * from a document's own files, checking one, and taking decisions back out
- * come with the editor, and belong here beside it.
+ * come with export, and belong here beside it.
  *
  * Pure, and run in the worker on both sides. */
 
